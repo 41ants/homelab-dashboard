@@ -177,6 +177,8 @@ ul.s a.it:hover{background:var(--pn)}
 .add{margin-top:10px;background:none;border:1px dashed var(--mut);color:var(--ink);border-radius:6px;height:44px;padding:0 14px;cursor:pointer;font-weight:500}
 .rm{background:none;border:0;color:var(--red);cursor:pointer;font-weight:500;height:44px;padding:0 6px}
 .hint{font-size:13px;color:var(--mut);margin:8px 0 0}
+.mc.stc{border-top-color:var(--sl)}
+.mh a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink);font-size:14px}
 details.adv{margin-top:8px}
 details.adv summary{cursor:pointer;font-weight:500;padding:10px 0}
 #cfg{width:100%;height:40vh;font:13px/1.45 ui-monospace,Menlo,monospace;padding:12px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);resize:vertical}
@@ -207,7 +209,7 @@ footer{border-top:1px solid var(--ln);color:var(--mut);font-size:13px;padding:18
 </dialog>
 
 <footer><div class="w"><div id="foot">Status refreshes every 30 seconds. When the monitor is running, the dots show its results and it sends phone alerts; otherwise your browser checks each address itself.</div>
-  <div class="ver" id="ver" hidden><span id="verText"></span><button class="lnk" id="verCheck" type="button">Check for updates</button></div>
+  <div class="ver" id="ver" hidden><span id="verText"></span><button class="lnk" id="verCheck" type="button">Check for updates</button><a class="lnk" id="csvLink" href="api/speedtest.csv" download hidden>Speed test history (CSV)</a></div>
 </div></footer>
 
 <script>
@@ -380,6 +382,8 @@ function fromDraft(dr){
         return s})};
     delete mach.keep;delete mach.apps;
     return mach})};
+  if(dr.speedtest){const st=dr.speedtest;
+    out.speedtest={everyHours:Number(st.everyHours)||0,alertBelow:Number(String(st.alertBelow).trim()||0)||0,serverId:String(st.serverId||'')}}
   return out;
 }
 function problems(dr){
@@ -394,6 +398,8 @@ function problems(dr){
       if(a.type==='tcp'&&!a.port.trim())bad.push([`a${i}-${j}-port`,`${a.n||'An app'}: a TCP check needs a port.`]);
       if(/\s/.test(a.host.trim()))bad.push([`a${i}-${j}-host`,`${a.n||'An app'}: the IP can't contain spaces.`]);
     })});
+  const al=String(dr.speedtest?.alertBelow??'').trim();
+  if(al&&!(/^\d+(\.\d+)?$/.test(al)))bad.push(['st-alert','Speed alert: enter a number of Mbit/s, or leave it blank for no alert.']);
   return bad;
 }
 
@@ -402,7 +408,7 @@ const sel=(id,v,opts,lab)=>`<select id="${id}" aria-label="${esc(lab)}">${opts.m
 const inp=(id,v,ph,lab,mode)=>`<input id="${id}" value="${esc(v)}" placeholder="${esc(ph)}" aria-label="${esc(lab)}" autocomplete="off" spellcheck="false"${mode?` inputmode="${mode}"`:''}>`;
 function drawSetup(){
   const b=$('sbody');const y=b.scrollTop;
-  b.innerHTML=draft.machines.map((m,i)=>`
+  b.innerHTML=speedSection()+draft.machines.map((m,i)=>`
   <section class="mc">
     <div class="mh"><h3>${esc(m.name||'New box')}</h3><button class="rm" type="button" data-act="delBox" data-i="${i}">Remove box</button></div>
     <div class="f">
@@ -444,9 +450,37 @@ function drawSetup(){
   </details>`;
   b.scrollTop=y;
 }
+let stServers=null;
+function speedSection(){
+  if(!draft.speedtest)return'';
+  const st=draft.speedtest,ev=String(st.everyHours);
+  const opts=[['1','Every hour'],['3','Every 3 hours'],['6','Every 6 hours'],['12','Every 12 hours'],['24','Once a day'],['0','Only when I click']];
+  if(!opts.some(o=>o[0]===ev))opts.unshift([ev,`Every ${ev} hours`]);
+  let so=[['','Automatic (closest)']];
+  if(stServers?.length)so=so.concat(stServers.map(x=>[x.id,`${x.name} · ${x.location}`]));
+  if(st.serverId&&!so.some(o=>o[0]===st.serverId))so.push([st.serverId,`Server #${st.serverId}`]);
+  const loading=server&&!stServers;
+  const n=spd?.count||0;
+  return `<section class="mc stc">
+    <div class="mh"><h3>Internet speed test</h3>${server&&n?`<a class="btn" href="api/speedtest.csv" download>Download CSV (${n} test${n==1?'':'s'})</a>`:''}</div>
+    <div class="f">
+      <label>How often${sel('st-every',ev,opts,'How often to test')}</label>
+      <label>Alert when download is below${inp('st-alert',st.alertBelow||'','Mbit/s, blank = off','Alert when download is below, in Mbit/s','decimal')}</label>
+      <label>Test server${sel('st-server',st.serverId||'',so,'Test server')}</label>
+    </div>
+    <p class="hint">${loading?'Loading nearby test servers… ':''}${st.alertBelow&&spd&&!spd.alertsOn?'<b>Alerts need NTFY_URL</b> set on the stack to reach your phone. ':''}Picking one server keeps results comparable from test to test; Automatic uses the closest each time. Results are kept for the last 1,000 tests.</p>
+  </section>`;
+}
+async function loadServers(){
+  if(!server||stServers)return;
+  try{const r=await fetch('api/speedtest/servers',{cache:'no-store'});const d=await r.json();stServers=d.servers||[];
+    if($('setup').open&&draft){const s=$('st-server');if(s){const v=s.value;drawSetup()}}}catch(e){stServers=[]}
+}
 function msg(t,bad){$('smsg').textContent=t;$('smsg').className=bad?'bad':''}
 async function openSetup(keep){
-  if(!keep){await syncConfig();draft=toDraft(structuredClone(data));draftRev=rev;changedElsewhere=false}
+  if(!keep){await syncConfig();await speed();draft=toDraft(structuredClone(data));draftRev=rev;changedElsewhere=false;
+    if(server)draft.speedtest={everyHours:draft.speedtest?.everyHours??spd?.everyHours??6,alertBelow:draft.speedtest?.alertBelow??(spd?.alertBelow||''),serverId:draft.speedtest?.serverId??(spd?.serverId||'')};
+    loadServers()}
   msg(server?'Saving updates every device and the monitor.':LAN?'This copy can’t write to the server, so Save keeps changes in this browser.':'Preview: Save keeps changes in this browser.');
   drawSetup();
   if(!$('setup').open)$('setup').showModal();
@@ -475,6 +509,9 @@ async function saveSetup(){
 /* ---------- setup: events ---------- */
 $('sbody').addEventListener('input',e=>{
   const id=e.target.id;if(!draft||!id||id==='cfg')return;
+  if(id==='st-every'){draft.speedtest.everyHours=Number(e.target.value);return}
+  if(id==='st-alert'){draft.speedtest.alertBelow=e.target.value;e.target.classList.remove('err');return}
+  if(id==='st-server'){draft.speedtest.serverId=e.target.value;return}
   let m=/^m(\d+)-(\w+)$/.exec(id);
   if(m){draft.machines[+m[1]][m[2]]=e.target.value;if(m[2]==='name')e.target.closest('.mc').querySelector('h3').textContent=e.target.value||'New box';
     if(m[2]==='ip')draft.machines[+m[1]].apps.forEach((a,j)=>{const h=$(`a${m[1]}-${j}-host`);if(h)h.placeholder=e.target.value?'same: '+e.target.value:'same as box'});
@@ -516,6 +553,7 @@ function ago(iso){
 }
 function drawSpeed(){
   if(!spd){$('spd').setAttribute('hidden','');$('spdM').hidden=true;return}
+  $('csvLink').hidden=!(spd.count>0);
   const l=spd.latest;let t;
   if(spd.running)t='Testing internet speed…';
   else if(l)t=`↓ ${bw(l.down)}  ·  ↑ ${bw(l.up)}  ·  ${Math.round(l.ping)} ms  ·  ${ago(l.time)}`;

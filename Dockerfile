@@ -16,6 +16,9 @@ ENV APP_VERSION=${VERSION} \
     PORT=8088 \
     PYTHONUNBUFFERED=1
 
+# tzdata: local times in logs and the CSV export (TZ=America/New_York etc.)
+RUN apk add --no-cache tzdata
+
 WORKDIR /app
 COPY monitor.py /app/monitor.py
 COPY site/ /app/site/

@@ -45,7 +45,7 @@ After the first build, open the repo's **Packages** → `homelab-dashboard` → 
 
 ## Speed test
 
-The dashboard runs Ookla's Speedtest CLI from the box it's on, every 6 hours and whenever you click the speed line above the Internet globe. The first test downloads Ookla's tool (about 1 MB) into the data folder, and by running it you accept Ookla's license for personal use. Results are kept in `speedtests.json` next to `config.json`. The test measures that box's own connection, so a 1 Gb port caps results near 940 Mbit/s.
+The dashboard runs Ookla's Speedtest CLI from the box it's on, every 6 hours and whenever you click the speed line above the Internet globe. The first test downloads Ookla's tool (about 1 MB) into the data folder, and by running it you accept Ookla's license for personal use. Results are kept in `speedtests.json` next to `config.json`. Change how often it tests, the slow-download alert and the test server under **Setup → Internet speed test**. Settings made there override the environment variables below. **Download CSV** (in Setup, or at the bottom of the page) exports the full history. The test measures that box's own connection, so a 1 Gb port caps results near 940 Mbit/s.
 
 ## Setup tips
 

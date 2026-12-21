@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- Speed test settings in Setup: how often, slow-download alert, and test server (pick from nearby Ookla servers or Automatic)
+- Download speed test history as CSV (Setup and the page footer), with local date, download, upload, ping, jitter, packet loss, server, ISP and result link
+- Local time zone in logs and exports
+
 ## 1.1.0
 - Built-in internet speed test (Ookla Speedtest CLI, downloaded on first use)
 - Latest download, upload and ping shown in small text above the Internet globe on the map (under the headline on phones); hover for server and time, click to test now

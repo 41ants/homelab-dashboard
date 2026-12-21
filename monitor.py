@@ -23,7 +23,7 @@ Standard library only. Settings come from environment variables:
   DATA          folder for config.json + status.json   (image default /data)
   UPDATE_CHECK=0        turn off the GitHub "update available" check
 """
-import hashlib, http.server, ipaddress, json, os, ssl, socket, subprocess, threading, time, urllib.request, urllib.error
+import csv, hashlib, http.server, io, ipaddress, json, os, ssl, socket, subprocess, threading, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -301,6 +301,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.reply(200, json.dumps(version_info()), "application/json")
         if p == "/api/speedtest":
             return self.reply(200, json.dumps(speed_info()), "application/json")
+        if p == "/api/speedtest.csv":
+            name = f"speedtests-{datetime.now().strftime('%Y-%m-%d')}.csv"
+            return self.reply(200, speed_csv(), "text/csv; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="{name}"'})
+        if p == "/api/speedtest/servers":
+            sv = speed_servers()
+            return self.reply(200, json.dumps({"servers": sv["list"], "error": sv["error"]}), "application/json")
         if p.endswith((".tmp", "config.example.json", "speedtests.json")) or p.startswith("/bin/"):
             return self.reply(404, "not found")
         return super().do_GET()
@@ -410,9 +417,26 @@ def update_loop():
 
 SPEED_FILE = os.path.join(os.path.dirname(os.path.abspath(CONFIG)), "speedtests.json")
 SPEED_BIN = E("SPEEDTEST_BIN", os.path.join(os.path.dirname(os.path.abspath(CONFIG)), "bin", "speedtest"))
-SPEED_EVERY = float(E("SPEEDTEST_EVERY_HOURS", "6"))     # 0 = only when you click
-SPEED_MIN_DOWN = float(E("SPEEDTEST_ALERT_BELOW", "0"))   # Mbit/s; 0 = no slow-speed alert
+SPEED_EVERY = float(E("SPEEDTEST_EVERY_HOURS") or 6)     # 0 = only when you click
+SPEED_MIN_DOWN = float(E("SPEEDTEST_ALERT_BELOW") or 0)   # Mbit/s; 0 = no slow-speed alert
 SPEED_VER = "1.2.0"
+
+
+def speed_settings():
+    """Speed test settings from Setup (config.json), falling back to the environment variables."""
+    try:
+        with open(CONFIG) as f:
+            st = json.load(f).get("speedtest") or {}
+    except (FileNotFoundError, ValueError, AttributeError):
+        st = {}
+    def num(v, d):
+        try:
+            return max(0.0, float(v))
+        except (TypeError, ValueError):
+            return d
+    sid = str(st.get("serverId") or "").strip()
+    return {"every": num(st.get("everyHours"), SPEED_EVERY), "alert": num(st.get("alertBelow"), SPEED_MIN_DOWN),
+            "server": sid if sid.isdigit() else ""}
 SPEED = {"running": False, "error": None, "started": None}
 SPEED_LOCK = threading.Lock()
 
@@ -430,15 +454,17 @@ def speed_info():
     h = speed_history()
     last = h[-1] if h else None
     nxt = None
-    if SPEED_EVERY > 0:
+    cfg = speed_settings()
+    if cfg["every"] > 0:
         base = last["time"] if last else None
         try:
-            t = datetime.fromisoformat(base).timestamp() + SPEED_EVERY * 3600 if base else time.time()
+            t = datetime.fromisoformat(base).timestamp() + cfg["every"] * 3600 if base else time.time()
             nxt = datetime.fromtimestamp(max(t, time.time()), timezone.utc).isoformat(timespec="seconds")
         except ValueError:
             pass
     return {"latest": last, "history": h[-48:], "running": SPEED["running"], "error": SPEED["error"],
-            "everyHours": SPEED_EVERY, "next": nxt}
+            "everyHours": cfg["every"], "alertBelow": cfg["alert"], "serverId": cfg["server"],
+            "count": len(h), "next": nxt, "alertsOn": bool(NTFY_URL)}
 
 
 def ensure_speed_bin():
@@ -468,9 +494,12 @@ def ensure_speed_bin():
 def run_speedtest(why):
     try:
         ensure_speed_bin()
-        log(f"speed test starting ({why})")
-        p = subprocess.run([SPEED_BIN, "--accept-license", "--accept-gdpr", "-f", "json", "-p", "no"],
-                           capture_output=True, text=True, timeout=240)
+        cfg = speed_settings()
+        cmd = [SPEED_BIN, "--accept-license", "--accept-gdpr", "-f", "json", "-p", "no"]
+        if cfg["server"]:
+            cmd += ["-s", cfg["server"]]
+        log(f"speed test starting ({why}{', server ' + cfg['server'] if cfg['server'] else ''})")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
         out = next((l for l in p.stdout.splitlines() if '"type":"result"' in l.replace(" ", "")), "")
         if not out:
             raise RuntimeError((p.stderr or p.stdout or f"exit {p.returncode}").strip().splitlines()[-1][:200])
@@ -491,14 +520,51 @@ def run_speedtest(why):
         os.replace(tmp, SPEED_FILE)
         SPEED["error"] = None
         log(f"speed test: down {res['down']} Mbit/s, up {res['up']} Mbit/s, ping {res['ping']} ms ({res['server']})")
-        if SPEED_MIN_DOWN and res["down"] < SPEED_MIN_DOWN:
-            notify("Internet is slow", f"Download {res['down']:.0f} Mbit/s (alert below {SPEED_MIN_DOWN:.0f}), "
+        if cfg["alert"] and res["down"] < cfg["alert"]:
+            notify("Internet is slow", f"Download {res['down']:.0f} Mbit/s (alert below {cfg['alert']:.0f}), "
                                        f"upload {res['up']:.0f} Mbit/s, ping {res['ping']:.0f} ms", True)
     except Exception as e:
         SPEED["error"] = str(e)[:200]
         log(f"speed test failed: {SPEED['error']}")
     finally:
         SPEED["running"] = False
+
+
+SERVERS = {"at": 0, "list": [], "error": None}
+
+
+def speed_servers():
+    """Nearby Ookla servers, for the Setup dropdown (cached for an hour)."""
+    if time.time() - SERVERS["at"] < 3600 and SERVERS["list"]:
+        return SERVERS
+    try:
+        ensure_speed_bin()
+        p = subprocess.run([SPEED_BIN, "--accept-license", "--accept-gdpr", "-L", "-f", "json"],
+                           capture_output=True, text=True, timeout=60)
+        line = next((l for l in p.stdout.splitlines() if l.strip().startswith("{")), "")
+        d = json.loads(line) if line else {}
+        SERVERS["list"] = [{"id": str(x.get("id")), "name": x.get("name"), "location": x.get("location"),
+                            "country": x.get("country")} for x in d.get("servers", [])]
+        SERVERS.update(at=time.time(), error=None if SERVERS["list"] else (p.stderr.strip()[:200] or "no servers found"))
+    except Exception as e:
+        SERVERS["error"] = str(e)[:200]
+    return SERVERS
+
+
+def speed_csv():
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["date_local", "time_utc", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms",
+                "packet_loss_pct", "server", "isp", "result_url", "started_by"])
+    for r in speed_history():
+        try:
+            local = datetime.fromisoformat(r["time"]).astimezone().strftime("%Y-%m-%d %H:%M")
+        except (KeyError, ValueError):
+            local = ""
+        w.writerow([local, r.get("time", ""), r.get("down", ""), r.get("up", ""), r.get("ping", ""), r.get("jitter", ""),
+                    "" if r.get("loss") is None else r.get("loss"), r.get("server", ""), r.get("isp", ""),
+                    r.get("url", ""), r.get("why", "")])
+    return buf.getvalue()
 
 
 def start_speedtest(why):
@@ -513,13 +579,14 @@ def start_speedtest(why):
 def speed_loop():
     time.sleep(120)  # let the container settle first
     while True:
-        if SPEED_EVERY > 0:
+        every = speed_settings()["every"]
+        if every > 0:
             h = speed_history()
             try:
                 last = datetime.fromisoformat(h[-1]["time"]).timestamp() if h else 0
             except (ValueError, KeyError):
                 last = 0
-            if time.time() - last >= SPEED_EVERY * 3600:
+            if time.time() - last >= every * 3600:
                 start_speedtest("schedule")
         time.sleep(60)
 
