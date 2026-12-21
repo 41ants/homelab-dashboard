@@ -299,7 +299,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if "refresh" in self.path:
                 check_update(force=True)
             return self.reply(200, json.dumps(version_info()), "application/json")
-        if p.endswith((".tmp", "config.example.json")):
+        if p == "/api/speedtest":
+            return self.reply(200, json.dumps(speed_info()), "application/json")
+        if p.endswith((".tmp", "config.example.json", "speedtests.json")) or p.startswith("/bin/"):
             return self.reply(404, "not found")
         return super().do_GET()
 
@@ -336,7 +338,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         WAKE.set()
         return self.reply(200, "saved", headers={"X-Config-Rev": rev})
 
-    do_POST = do_PUT
+    def do_POST(self):
+        if self.path.split("?")[0] == "/api/speedtest/run":
+            if not from_home(self):
+                return self.reply(403, "Speed tests can only be started from inside your home network.")
+            started = start_speedtest("button")
+            return self.reply(202 if started else 409, json.dumps(speed_info()), "application/json")
+        return self.do_PUT()
 
 
 # ---------------- update check: is there a newer version on GitHub? ----------------
@@ -398,6 +406,124 @@ def update_loop():
         time.sleep(600)
 
 
+# ---------------- speed test (Ookla Speedtest CLI) ----------------
+
+SPEED_FILE = os.path.join(os.path.dirname(os.path.abspath(CONFIG)), "speedtests.json")
+SPEED_BIN = E("SPEEDTEST_BIN", os.path.join(os.path.dirname(os.path.abspath(CONFIG)), "bin", "speedtest"))
+SPEED_EVERY = float(E("SPEEDTEST_EVERY_HOURS", "6"))     # 0 = only when you click
+SPEED_MIN_DOWN = float(E("SPEEDTEST_ALERT_BELOW", "0"))   # Mbit/s; 0 = no slow-speed alert
+SPEED_VER = "1.2.0"
+SPEED = {"running": False, "error": None, "started": None}
+SPEED_LOCK = threading.Lock()
+
+
+def speed_history():
+    try:
+        with open(SPEED_FILE) as f:
+            h = json.load(f)
+        return h if isinstance(h, list) else []
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def speed_info():
+    h = speed_history()
+    last = h[-1] if h else None
+    nxt = None
+    if SPEED_EVERY > 0:
+        base = last["time"] if last else None
+        try:
+            t = datetime.fromisoformat(base).timestamp() + SPEED_EVERY * 3600 if base else time.time()
+            nxt = datetime.fromtimestamp(max(t, time.time()), timezone.utc).isoformat(timespec="seconds")
+        except ValueError:
+            pass
+    return {"latest": last, "history": h[-48:], "running": SPEED["running"], "error": SPEED["error"],
+            "everyHours": SPEED_EVERY, "next": nxt}
+
+
+def ensure_speed_bin():
+    """Download Ookla's Speedtest CLI on first use (a single static binary)."""
+    if os.path.exists(SPEED_BIN):
+        return
+    import platform, tarfile, io
+    arch = {"aarch64": "aarch64", "arm64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64",
+            "armv7l": "armhf", "armv6l": "armel", "i686": "i386"}.get(platform.machine())
+    if not arch:
+        raise RuntimeError(f"no Speedtest CLI for this CPU ({platform.machine()})")
+    url = E("SPEEDTEST_URL") or f"https://install.speedtest.net/app/cli/ookla-speedtest-{SPEED_VER}-linux-{arch}.tgz"
+    log(f"downloading Speedtest CLI: {url}")
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "homelab-dashboard"}), timeout=60) as r:
+        blob = r.read()
+    with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as t:
+        m = t.getmember("speedtest")
+        data = t.extractfile(m).read()
+    os.makedirs(os.path.dirname(SPEED_BIN), exist_ok=True)
+    tmp = SPEED_BIN + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, SPEED_BIN)
+
+
+def run_speedtest(why):
+    try:
+        ensure_speed_bin()
+        log(f"speed test starting ({why})")
+        p = subprocess.run([SPEED_BIN, "--accept-license", "--accept-gdpr", "-f", "json", "-p", "no"],
+                           capture_output=True, text=True, timeout=240)
+        out = next((l for l in p.stdout.splitlines() if '"type":"result"' in l.replace(" ", "")), "")
+        if not out:
+            raise RuntimeError((p.stderr or p.stdout or f"exit {p.returncode}").strip().splitlines()[-1][:200])
+        d = json.loads(out)
+        mbps = lambda k: round(d[k]["bandwidth"] * 8 / 1e6, 2)
+        srv = d.get("server", {})
+        res = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "down": mbps("download"), "up": mbps("upload"),
+               "ping": round(d.get("ping", {}).get("latency", 0), 1),
+               "jitter": round(d.get("ping", {}).get("jitter", 0), 1),
+               "loss": d.get("packetLoss"), "isp": d.get("isp"),
+               "server": " ".join(x for x in (srv.get("name"), srv.get("location")) if x),
+               "url": d.get("result", {}).get("url"), "why": why}
+        h = speed_history()[-999:] + [res]
+        tmp = SPEED_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(h, f)
+        os.replace(tmp, SPEED_FILE)
+        SPEED["error"] = None
+        log(f"speed test: down {res['down']} Mbit/s, up {res['up']} Mbit/s, ping {res['ping']} ms ({res['server']})")
+        if SPEED_MIN_DOWN and res["down"] < SPEED_MIN_DOWN:
+            notify("Internet is slow", f"Download {res['down']:.0f} Mbit/s (alert below {SPEED_MIN_DOWN:.0f}), "
+                                       f"upload {res['up']:.0f} Mbit/s, ping {res['ping']:.0f} ms", True)
+    except Exception as e:
+        SPEED["error"] = str(e)[:200]
+        log(f"speed test failed: {SPEED['error']}")
+    finally:
+        SPEED["running"] = False
+
+
+def start_speedtest(why):
+    with SPEED_LOCK:
+        if SPEED["running"]:
+            return False
+        SPEED.update(running=True, started=time.time())
+    threading.Thread(target=run_speedtest, args=(why,), daemon=True).start()
+    return True
+
+
+def speed_loop():
+    time.sleep(120)  # let the container settle first
+    while True:
+        if SPEED_EVERY > 0:
+            h = speed_history()
+            try:
+                last = datetime.fromisoformat(h[-1]["time"]).timestamp() if h else 0
+            except (ValueError, KeyError):
+                last = 0
+            if time.time() - last >= SPEED_EVERY * 3600:
+                start_speedtest("schedule")
+        time.sleep(60)
+
+
 def seed_config():
     """First run in a fresh /data folder: start from the example layout."""
     example = os.path.join(SITE, "config.example.json")
@@ -422,4 +548,6 @@ if __name__ == "__main__":
         threading.Thread(target=serve, daemon=True).start()
     if UPDATE_CHECK:
         threading.Thread(target=update_loop, daemon=True).start()
+    if E("SPEEDTEST", "1") != "0":
+        threading.Thread(target=speed_loop, daemon=True).start()
     main()

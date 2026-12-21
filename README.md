@@ -4,6 +4,7 @@ A start page for the home lab. It has:
 - a network map and a panel for each box, grouped by VLAN, with a live up/down dot on every admin page and app
 - a **Setup** screen to enter IPs, ports and apps, saved for every device
 - phone alerts (ntfy) when something goes down or comes back, plus a watchdog in case the whole house goes offline (healthchecks.io)
+- an internet speed test (Ookla) with the latest result above the Internet globe; click it to test now
 - the version number at the bottom, and a banner when a newer version is on GitHub
 
 The image is `ghcr.io/41ants/homelab-dashboard:latest` and runs on x86 (Unraid, Proxmox) and ARM (Orange Pi).
@@ -42,6 +43,10 @@ Every push to `main` rebuilds `:latest`. The update banner only appears when `VE
 
 After the first build, open the repo's **Packages** → `homelab-dashboard` → **Package settings** and set **Change visibility → Public**. That lets Portainer pull the image without a login. The image contains only this code, never your setup.
 
+## Speed test
+
+The dashboard runs Ookla's Speedtest CLI from the box it's on, every 6 hours and whenever you click the speed line above the Internet globe. The first test downloads Ookla's tool (about 1 MB) into the data folder, and by running it you accept Ookla's license for personal use. Results are kept in `speedtests.json` next to `config.json`. The test measures that box's own connection, so a 1 Gb port caps results near 940 Mbit/s.
+
 ## Setup tips
 
 - **IP (if different)** on an app is only for apps with their own address (a VM, for example). Leave it blank otherwise.
@@ -60,5 +65,8 @@ After the first build, open the repo's **Packages** → `homelab-dashboard` → 
 | `NTFY_URL`, `NTFY_TOKEN` | – | Phone alerts |
 | `HC_URL` | – | healthchecks.io watchdog |
 | `DASH_URL` | – | Link opened when you tap an alert |
+| `SPEEDTEST_EVERY_HOURS` | 6 | Hours between automatic speed tests; `0` = only when you click |
+| `SPEEDTEST_ALERT_BELOW` | – | Phone alert when download is below this many Mbit/s (for example `500`) |
+| `SPEEDTEST` | 1 | Set to `0` to turn the speed test off |
 | `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
 | `ALLOW_REMOTE_SETUP` | – | Set to `1` to allow saving Setup through a tunnel (not recommended) |

@@ -57,6 +57,7 @@ h1{font-size:clamp(32px,5vw,48px)}
       <span class="tab">Homelab</span>
       <h1 id="headline">Checking your lab…</h1>
       <p class="sub">Every admin panel and self-hosted app on the home network, with a live status for each.</p>
+      <button id="spdM" type="button" hidden></button>
     </div>
     <div class="sum">
       <div><div class="big" id="upc">–<small>up</small></div></div>
@@ -87,7 +88,14 @@ h1{font-size:clamp(32px,5vw,48px)}
 
 <style>
 .map{background:var(--pn);padding:20px 0 8px}
-.map svg{display:block;width:100%;height:auto;max-height:46vh}
+.map svg{display:block;width:100%;height:auto;max-height:50vh}
+.map .spd{cursor:pointer}
+.map .spd text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}
+.map .spd:hover text,.map .spd:focus text{fill:var(--ink)}
+.map .spd:focus{outline:none}
+.map .spd.slow text{fill:var(--red)}
+#spdM{display:none;font-size:13px;color:var(--mut);margin:6px 0 0;background:none;border:0;padding:0;text-align:left;cursor:pointer;min-height:24px}
+@media(max-width:600px){#spdM:not([hidden]){display:block}}
 .map text{font-family:Inter,sans-serif;fill:var(--ink)}
 .map .k{font-size:12px;fill:var(--mut)}
 .note{font-size:13px;color:var(--mut);padding:6px 0 14px;margin:0}
@@ -95,7 +103,7 @@ h1{font-size:clamp(32px,5vw,48px)}
 </style>
 <section class="map" aria-label="Network map">
   <div class="w">
-    <svg viewBox="0 0 1000 300" role="img" aria-label="Internet connects to the pfSense router; the Omada controller manages the switches and access points; Proxmox, Unraid and the Navidrome Shuttle PC sit on the LAN behind it.">
+    <svg viewBox="0 -34 1000 334" role="img" aria-label="Internet connects to the pfSense router; the Omada controller manages the switches and access points; Proxmox, Unraid and the Navidrome Shuttle PC sit on the LAN behind it.">
       <g stroke="currentColor" style="color:var(--ln)" stroke-width="2" fill="none">
         <path d="M500 40 V92"/><path d="M500 132 V170"/>
         <path d="M130 170 H870"/>
@@ -105,6 +113,10 @@ h1{font-size:clamp(32px,5vw,48px)}
       <circle cx="500" cy="26" r="16" fill="none" stroke="var(--mut)" stroke-width="2"/>
       <path d="M484 26 H516 M500 10 C490 18 490 34 500 42 M500 10 C510 18 510 34 500 42" stroke="var(--mut)" stroke-width="1.5" fill="none"/>
       <text x="526" y="31" class="k">Internet</text>
+      <g id="spd" class="spd" hidden tabindex="0" role="button" aria-label="Internet speed. Click to run a speed test.">
+        <title id="spdTip">Click to run a speed test</title>
+        <text id="spdText" x="500" y="-12" text-anchor="middle" style="white-space:pre"></text>
+      </g>
     </svg>
     <p class="note" id="mode"></p>
   </div>
@@ -318,7 +330,7 @@ async function syncConfig(){
 }
 async function checkAll(){
   if(!LAN||busy)return;busy=true;$('when').textContent='Checking…';
-  await syncConfig();
+  await syncConfig();speed();
   if(!(await fromMonitor())){
     if(!HOME){busy=false;$('when').textContent='Monitor is not reporting';$('headline').textContent='Monitor is not reporting';return}
     via='browser';
@@ -493,6 +505,47 @@ $('q').addEventListener('input',render);
 document.addEventListener('keydown',e=>{const a=document.activeElement.tagName;if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(a)&&!$('setup').open){e.preventDefault();$('q').focus()}});
 $('check').addEventListener('click',checkAll);
 
+/* ---------- internet speed (line above the globe) ---------- */
+let spd=null;
+const bw=m=>m==null?'–':m>=1000?(m/1000).toFixed(2)+' Gbit/s':m.toFixed(m>=100?0:1)+' Mbit/s';
+function ago(iso){
+  const s=(Date.now()-new Date(iso))/1000;
+  if(!(s>=0))return'';
+  if(s<90)return'just now';if(s<3600)return Math.round(s/60)+' min ago';
+  if(s<172800)return Math.round(s/3600)+' h ago';return Math.round(s/86400)+' days ago';
+}
+function drawSpeed(){
+  if(!spd){$('spd').setAttribute('hidden','');$('spdM').hidden=true;return}
+  const l=spd.latest;let t;
+  if(spd.running)t='Testing internet speed…';
+  else if(l)t=`↓ ${bw(l.down)}  ·  ↑ ${bw(l.up)}  ·  ${Math.round(l.ping)} ms  ·  ${ago(l.time)}`;
+  else if(spd.error)t='Speed test failed · click to retry';
+  else t='No speed test yet · click to run one';
+  $('spd').removeAttribute('hidden');$('spdText').textContent=t;$('spdM').textContent=t;$('spdM').hidden=false;
+  const tip=l&&!spd.running?`${l.server||''}${l.isp?' · '+l.isp:''}\nTested ${new Date(l.time).toLocaleString()}${spd.everyHours>0?`\nTests every ${spd.everyHours} h`:''}\nClick to test now`:
+    spd.error&&!spd.running?'Last test failed: '+spd.error:'Click to run a speed test';
+  $('spdTip').textContent=tip;
+  $('spd').classList.toggle('slow',!!(spd.error&&!spd.running));
+}
+async function speed(){
+  if(!server)return;
+  try{const r=await fetch('api/speedtest',{cache:'no-store'});if(!r.ok)return;spd=await r.json();drawSpeed()}catch(e){}
+}
+let spdPoll=null;
+async function runSpeed(){
+  if(spd?.running)return;
+  try{
+    const r=await fetch('api/speedtest/run',{method:'POST'});
+    if(r.status===403){$('spdText').textContent='Speed tests can only be started from home';$('spdM').textContent=$('spdText').textContent;return}
+    spd=await r.json();spd.running=true;drawSpeed();
+  }catch(e){return}
+  clearInterval(spdPoll);
+  spdPoll=setInterval(async()=>{await speed();if(!spd?.running){clearInterval(spdPoll)}},4000);
+}
+$('spd').addEventListener('click',runSpeed);
+$('spd').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();runSpeed()}});
+$('spdM').addEventListener('click',runSpeed);
+
 /* ---------- version + updates ---------- */
 async function version(refresh){
   if(!server)return;
@@ -531,7 +584,7 @@ async function boot(saved){
   if(saved?.q)$('q').value=saved.q;
   render();checkAll();
   if(saved?.draft){draft=saved.draft;openSetup(true)}
-  version();setInterval(version,3600000);
+  version();setInterval(version,3600000);speed();setInterval(()=>{if(!document.hidden)drawSpeed()},60000);
   if(LAN)setInterval(()=>{if(!document.hidden)checkAll()},30000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LAN&&(!last||Date.now()-last>30000))checkAll()});
 }

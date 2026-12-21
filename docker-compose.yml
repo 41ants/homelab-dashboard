@@ -17,5 +17,7 @@ services:
       NTFY_TOKEN: ${NTFY_TOKEN:-}
       HC_URL: ${HC_URL:-}            # healthchecks.io watchdog (optional)
       DASH_URL: ${DASH_URL:-}        # link opened when you tap an alert (optional)
+      SPEEDTEST_EVERY_HOURS: "6"     # 0 = only when you click
+      SPEEDTEST_ALERT_BELOW: ${SPEEDTEST_ALERT_BELOW:-}  # Mbit/s, optional
       TZ: America/New_York
     restart: unless-stopped

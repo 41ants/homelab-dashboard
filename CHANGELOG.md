@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+- Built-in internet speed test (Ookla Speedtest CLI, downloaded on first use)
+- Latest download, upload and ping shown in small text above the Internet globe on the map (under the headline on phones); hover for server and time, click to test now
+- Runs every 6 hours by default (`SPEEDTEST_EVERY_HOURS`, 0 = only when clicked); results kept in `speedtests.json`
+- Optional phone alert when download drops below `SPEEDTEST_ALERT_BELOW` Mbit/s
+
 ## 1.0.1
 - Open dashboards pick up Setup changes made in another window or device (within 30 seconds, or right away when you switch back to the tab)
 - Saving Setup from an out-of-date window is refused instead of overwriting newer changes
