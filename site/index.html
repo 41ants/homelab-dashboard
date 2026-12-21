@@ -229,7 +229,7 @@ const col=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;retu
 const $=id=>document.getElementById(id);
 const H=location.hostname;
 const HOME=location.protocol==='file:'||/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)|\.(local|lan|home|internal|home\.arpa|ts\.net)$/.test(H)||!H.includes('.');
-let LAN=HOME,data=structuredClone(DEF),src='built-in defaults',stat={},last=null,busy=false,via='browser',server=false,draft=null;
+let LAN=HOME,data=structuredClone(DEF),src='built-in defaults',stat={},last=null,busy=false,via='browser',server=false,draft=null,rev=null,draftRev=null,changedElsewhere=false;
 
 /* ---------- dashboard ---------- */
 function nodes(){
@@ -304,8 +304,21 @@ async function fromMonitor(){
     stat=s;last=at;via='monitor';return true;
   }catch(e){return false}
 }
+/* Pick up setup changes saved in another window or on another device. */
+async function syncConfig(){
+  if(!server)return false;
+  try{
+    const r=await fetch('api/config',{cache:'no-store'});if(!r.ok)return false;
+    const nr=r.headers.get('X-Config-Rev');
+    if(!nr||nr===rev)return false;
+    const d=await r.json();if(!Array.isArray(d.machines))return false;
+    if($('setup').open){changedElsewhere=true;msg('Setup was just changed in another window or device. Cancel and reopen to see it before saving.',true);return false}
+    rev=nr;data=d;render();return true;
+  }catch(e){return false}
+}
 async function checkAll(){
   if(!LAN||busy)return;busy=true;$('when').textContent='Checking…';
+  await syncConfig();
   if(!(await fromMonitor())){
     if(!HOME){busy=false;$('when').textContent='Monitor is not reporting';$('headline').textContent='Monitor is not reporting';return}
     via='browser';
@@ -420,8 +433,8 @@ function drawSetup(){
   b.scrollTop=y;
 }
 function msg(t,bad){$('smsg').textContent=t;$('smsg').className=bad?'bad':''}
-function openSetup(keep){
-  if(!keep)draft=toDraft(structuredClone(data));
+async function openSetup(keep){
+  if(!keep){await syncConfig();draft=toDraft(structuredClone(data));draftRev=rev;changedElsewhere=false}
   msg(server?'Saving updates every device and the monitor.':LAN?'This copy can’t write to the server, so Save keeps changes in this browser.':'Preview: Save keeps changes in this browser.');
   drawSetup();
   if(!$('setup').open)$('setup').showModal();
@@ -435,8 +448,9 @@ async function saveSetup(){
   let where='browser';
   if(server){
     try{
-      const r=await fetch('api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(out)});
-      if(r.ok){where='server';try{localStorage.removeItem(KEY)}catch(e){}}
+      const h={'Content-Type':'application/json'};if(draftRev)h['If-Match']=draftRev;
+      const r=await fetch('api/config',{method:'PUT',headers:h,body:JSON.stringify(out)});
+      if(r.ok){where='server';rev=r.headers.get('X-Config-Rev')||rev;try{localStorage.removeItem(KEY)}catch(e){}}
       else{const t=await r.text();$('sSave').disabled=false;msg('Not saved: '+(t||'server said '+r.status),true);return}
     }catch(e){$('sSave').disabled=false;msg('Not saved: can’t reach the server.',true);return}
   }
@@ -470,8 +484,9 @@ $('sbody').addEventListener('click',async e=>{
 });
 $('openSetup').addEventListener('click',()=>openSetup());
 $('todoBtn').addEventListener('click',()=>openSetup());
-$('sCancel').addEventListener('click',()=>{draft=null;$('setup').close()});
-$('setup').addEventListener('cancel',()=>{draft=null});
+$('sCancel').addEventListener('click',()=>{draft=null;$('setup').close();syncConfig()});
+$('setup').addEventListener('cancel',()=>{draft=null;setTimeout(syncConfig,0)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncConfig()});
 $('sSave').addEventListener('click',saveSetup);
 
 $('q').addEventListener('input',render);
@@ -503,7 +518,7 @@ $('updHow').addEventListener('click',()=>{const o=$('updSteps').hidden;$('updSte
 
 /* ---------- start ---------- */
 async function boot(saved){
-  try{const r=await fetch('api/config',{cache:'no-store'});if(r.ok){const d=await r.json();if(Array.isArray(d.machines)){data=d;src='the server';server=true}}}catch(e){}
+  try{const r=await fetch('api/config',{cache:'no-store'});if(r.ok){const d=await r.json();if(Array.isArray(d.machines)){data=d;src='the server';server=true;rev=r.headers.get('X-Config-Rev')}}}catch(e){}
   if(!server){
     let local=null;try{local=JSON.parse(localStorage.getItem(KEY))}catch(e){}
     if(local&&Array.isArray(local.machines)){data=local;src='edits saved in this browser'}

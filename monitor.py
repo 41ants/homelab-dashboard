@@ -23,7 +23,7 @@ Standard library only. Settings come from environment variables:
   DATA          folder for config.json + status.json   (image default /data)
   UPDATE_CHECK=0        turn off the GitHub "update available" check
 """
-import http.server, ipaddress, json, os, ssl, socket, subprocess, threading, time, urllib.request, urllib.error
+import hashlib, http.server, ipaddress, json, os, ssl, socket, subprocess, threading, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -218,6 +218,16 @@ def main():
 
 WAKE = threading.Event()  # set after a setup save so the next round runs now
 MAX_BODY = 512 * 1024
+CONFIG_LOCK = threading.Lock()
+
+
+def config_rev():
+    """Changes every time config.json is written: a fingerprint of its contents."""
+    try:
+        with open(CONFIG, "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()[:16]
+    except FileNotFoundError:
+        return "none"
 
 
 def from_home(handler):
@@ -261,25 +271,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def reply(self, code, body, ctype="text/plain; charset=utf-8"):
+    def reply(self, code, body, ctype="text/plain; charset=utf-8", headers=None):
         b = body.encode() if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(b)
 
-    def send_file(self, path):
+    def send_file(self, path, headers=None):
         try:
             with open(path, "rb") as f:
-                return self.reply(200, f.read(), "application/json")
+                return self.reply(200, f.read(), "application/json", headers)
         except FileNotFoundError:
             return self.reply(404, "not found")
 
     def do_GET(self):
         p = self.path.split("?")[0]
         if p in ("/api/config", "/config.json"):
-            return self.send_file(CONFIG)
+            with CONFIG_LOCK:
+                return self.send_file(CONFIG, {"X-Config-Rev": config_rev()})
         if p == "/status.json":
             return self.send_file(STATUS)
         if p == "/api/version":
@@ -305,14 +318,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         bad = valid_config(d)
         if bad:
             return self.reply(400, bad)
-        tmp = CONFIG + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(d, f, indent=2)
-            f.write("\n")
-        os.replace(tmp, CONFIG)
+        with CONFIG_LOCK:
+            # Refuse a save made from an out-of-date copy, so it can't wipe newer changes
+            # made in another window or on another device.
+            base = self.headers.get("If-Match")
+            if base and base != config_rev():
+                return self.reply(409, "Setup was changed in another window or device since you opened it. "
+                                       "Cancel, reopen Setup to load the latest, and make your change again.",
+                                  headers={"X-Config-Rev": config_rev()})
+            tmp = CONFIG + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(d, f, indent=2)
+                f.write("\n")
+            os.replace(tmp, CONFIG)
+            rev = config_rev()
         log(f"setup saved from {self.client_address[0]}: {len(d['machines'])} boxes")
         WAKE.set()
-        return self.reply(200, "saved")
+        return self.reply(200, "saved", headers={"X-Config-Rev": rev})
 
     do_POST = do_PUT
 
