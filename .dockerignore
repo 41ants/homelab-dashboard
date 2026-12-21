@@ -1,0 +1,9 @@
+.git
+.github
+.env
+data
+site/config.json
+site/status.json
+*.md
+docker-compose.yml
+__pycache__

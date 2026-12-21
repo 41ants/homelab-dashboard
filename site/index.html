@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Homelab dashboard</title>
+<meta name="claude:search" content="A self-hosted start page for a home lab: each server and network box is a panel with links to its admin interface and apps, each marked with a live up or down dot and response time. A network map at the top shows how the router, controller and servers connect, and a header count shows how many services are up. A setup screen lets you enter each box's IP address and each app's port with form fields. Similar to Homer, Heimdall, Homepage or an uptime status page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e9eef1);--mut:light-dark(#5a6670,#9aabb5);--red:#e3120b;--up:light-dark(#1f8a4c,#4cc983);--sl:light-dark(#2e6f8e,#7fb6d1);--pn:light-dark(#e3ecf0,#18252c);--ln:light-dark(#c9d6dc,#2a3a43)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.05;margin:0}
+a{color:inherit}
+.w{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+button,input,textarea,select{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--sl);outline-offset:2px}
+[hidden]{display:none!important}
+.btn{height:44px;padding:0 16px;border:1px solid var(--ln);background:var(--pn);border-radius:6px;cursor:pointer;font-weight:500}
+.btn.p{background:var(--sl);color:var(--bg);border-color:var(--sl)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ln);flex:none}
+.dot.up{background:var(--up)}.dot.down{background:var(--red)}.dot.wait{background:var(--mut);opacity:.5}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--ln)}
+.top{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;justify-content:space-between;padding-top:22px;padding-bottom:18px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:3px 10px;margin-bottom:12px}
+h1{font-size:clamp(32px,5vw,48px)}
+.sub{color:var(--mut);margin:6px 0 0}
+.sum{display:flex;gap:20px;align-items:end;flex-wrap:wrap}
+.big{font:600 clamp(34px,5vw,48px)/1 "Source Serif 4",Georgia,serif}
+.big small{font:500 15px Inter,sans-serif;color:var(--mut);margin-left:6px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;width:100%}
+#q{flex:1 1 240px;height:44px;padding:0 14px;border:1px solid var(--ln);background:var(--bg);border-radius:6px}
+#when{color:var(--mut);font-size:13px;align-self:center}
+.todo{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:6px;margin-top:4px;width:100%}
+.todo .btn{background:var(--bg);color:var(--ink);border-color:var(--bg)}
+.todo.upd{background:var(--sl);color:var(--bg)}
+.todo.upd .btn{background:var(--bg);color:var(--sl);border-color:var(--bg)}
+#updSteps{width:100%;margin:4px 0 2px;padding-left:22px}
+#updSteps li{margin:2px 0}
+.ver{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:8px}
+.ver b{color:var(--ink);font-weight:600}
+.ver .new{color:var(--sl);font-weight:600}
+.lnk{background:none;border:0;padding:0;color:var(--sl);text-decoration:underline;cursor:pointer;font-size:13px;min-height:24px}
+</style>
+<header>
+  <div class="w top">
+    <div>
+      <span class="tab">Homelab</span>
+      <h1 id="headline">Checking your lab…</h1>
+      <p class="sub">Every admin panel and self-hosted app on the home network, with a live status for each.</p>
+    </div>
+    <div class="sum">
+      <div><div class="big" id="upc">–<small>up</small></div></div>
+      <div><div class="big" id="dnc" style="color:var(--red)">–<small>down</small></div></div>
+    </div>
+    <div class="tools">
+      <input id="q" type="search" placeholder="Search services…  (press /)" aria-label="Search services" autocomplete="off">
+      <button class="btn" id="check" type="button">Check now</button>
+      <button class="btn p" id="openSetup" type="button">Setup</button>
+      <span id="when" role="status"></span>
+    </div>
+    <div class="todo upd" id="upd" hidden>
+      <span id="updText"></span>
+      <button class="btn" id="updHow" type="button" aria-expanded="false">How to update</button>
+      <ol id="updSteps" hidden>
+        <li>Open Portainer and go to <b>Stacks</b>, then <b>homelab</b>.</li>
+        <li>Click <b>Update the stack</b> (or the <b>Editor</b> tab first, then Update the stack).</li>
+        <li>Turn on <b>Re-pull image and redeploy</b>, then confirm <b>Update</b>.</li>
+        <li>Reload this page. The version below should show the new number. Your setup is kept.</li>
+      </ol>
+    </div>
+    <div class="todo" id="todo" hidden>
+      <span>The IP addresses and ports below are placeholders. Enter yours in Setup.</span>
+      <button class="btn" id="todoBtn" type="button">Open setup</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.map{background:var(--pn);padding:20px 0 8px}
+.map svg{display:block;width:100%;height:auto;max-height:46vh}
+.map text{font-family:Inter,sans-serif;fill:var(--ink)}
+.map .k{font-size:12px;fill:var(--mut)}
+.note{font-size:13px;color:var(--mut);padding:6px 0 14px;margin:0}
+@media(max-width:600px){.map svg{display:none}.map{padding-top:8px}}
+</style>
+<section class="map" aria-label="Network map">
+  <div class="w">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Internet connects to the pfSense router; the Omada controller manages the switches and access points; Proxmox, Unraid and the Navidrome Shuttle PC sit on the LAN behind it.">
+      <g stroke="currentColor" style="color:var(--ln)" stroke-width="2" fill="none">
+        <path d="M500 40 V92"/><path d="M500 132 V170"/>
+        <path d="M130 170 H870"/>
+        <path d="M130 170 V212"/><path d="M370 170 V212"/><path d="M630 170 V212"/><path d="M870 170 V132"/>
+      </g>
+      <g id="nodes"></g>
+      <circle cx="500" cy="26" r="16" fill="none" stroke="var(--mut)" stroke-width="2"/>
+      <path d="M484 26 H516 M500 10 C490 18 490 34 500 42 M500 10 C510 18 510 34 500 42" stroke="var(--mut)" stroke-width="1.5" fill="none"/>
+      <text x="526" y="31" class="k">Internet</text>
+    </svg>
+    <p class="note" id="mode"></p>
+  </div>
+</section>
+
+<style>
+main{padding:28px 0 48px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:20px;margin-bottom:36px}
+.vl{font-size:28px;margin:0 0 14px;display:flex;gap:10px;align-items:center}
+.vl::before{content:"";width:14px;height:14px;background:var(--red)}
+.box{border-top:3px solid var(--ink);padding-top:14px}
+.box.bad{border-top-color:var(--red)}
+.box h2{font-size:24px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.role{font:500 13px Inter,sans-serif;color:var(--sl)}
+.hw{color:var(--mut);font-size:14px;margin:4px 0 12px}
+.adm{display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--bg);text-decoration:none;padding:12px 14px;border-radius:6px;font-weight:600;min-height:44px}
+.adm .h{margin-left:auto;font-weight:400;font-size:13px;opacity:.75;overflow-wrap:anywhere;text-align:right}
+.adm .dot{outline:2px solid var(--bg)}
+ul.s{list-style:none;margin:10px 0 0;padding:0}
+ul.s .it{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--ln);text-decoration:none;min-height:44px}
+ul.s a.it:hover{background:var(--pn)}
+.ic{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;font-weight:600;font-size:14px;color:#fff}
+.nm{font-weight:500}.ds{display:block;color:var(--mut);font-size:13px}
+.st{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:13px;white-space:nowrap}
+.st.down{color:var(--red);font-weight:500}
+.empty{color:var(--mut);padding:30px 0}
+</style>
+<main class="w">
+  <div id="grid"></div>
+  <p class="empty" id="none" hidden>No services match that search.</p>
+</main>
+
+<style>
+#setup{border:0;padding:0;width:min(1040px,100vw);max-width:100vw;height:min(100dvh,980px);max-height:100dvh;background:var(--bg);color:var(--ink);border-radius:10px;box-shadow:0 20px 60px #0006}
+#setup::backdrop{background:#000a}
+.sf{display:flex;flex-direction:column;height:100%}
+.sh{padding:18px 20px 12px;border-bottom:1px solid var(--ln)}
+.sh h2{font-size:30px}
+.sh p{color:var(--mut);font-size:14px;margin:6px 0 0}
+.sb{flex:1;overflow:auto;padding:16px 20px 24px;background:var(--pn)}
+.sx{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 20px;border-top:1px solid var(--ln)}
+#smsg{margin-right:auto;font-size:14px;color:var(--mut)}
+#smsg.bad{color:var(--red);font-weight:500}
+.mc{background:var(--bg);border-radius:8px;padding:16px;margin-bottom:16px;border-top:3px solid var(--ink)}
+.mh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.mh h3{font-size:22px}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.f label,.ar label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mut);font-weight:500}
+.sb input,.sb select{height:44px;padding:0 10px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);width:100%}
+.sb input.err{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.adr{display:grid;grid-template-columns:minmax(0,1.4fr) 110px 100px minmax(0,1fr);gap:10px;margin-top:10px}
+.ah,.ar{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) 104px minmax(0,1.2fr) 80px minmax(0,1.2fr) 44px;gap:8px;align-items:end}
+.ah{font-size:13px;color:var(--mut);font-weight:500;margin:16px 0 4px}
+.ar{padding:6px 0;border-bottom:1px solid var(--ln)}
+.ar label span{display:none}
+.x{width:44px;height:44px;border:1px solid var(--ln);background:var(--bg);border-radius:6px;cursor:pointer;font-size:20px;line-height:1;color:var(--mut)}
+.x:hover{color:var(--red);border-color:var(--red)}
+.add{margin-top:10px;background:none;border:1px dashed var(--mut);color:var(--ink);border-radius:6px;height:44px;padding:0 14px;cursor:pointer;font-weight:500}
+.rm{background:none;border:0;color:var(--red);cursor:pointer;font-weight:500;height:44px;padding:0 6px}
+.hint{font-size:13px;color:var(--mut);margin:8px 0 0}
+details.adv{margin-top:8px}
+details.adv summary{cursor:pointer;font-weight:500;padding:10px 0}
+#cfg{width:100%;height:40vh;font:13px/1.45 ui-monospace,Menlo,monospace;padding:12px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);resize:vertical}
+@media(max-width:760px){
+  #setup{border-radius:0;height:100dvh}
+  .adr{grid-template-columns:1fr 1fr}
+  .ah{display:none}
+  .ar{grid-template-columns:1fr 1fr;padding:12px 0}
+  .ar label span{display:block}
+  .ar .w2{grid-column:1/-1}
+  .ar .x{justify-self:end;grid-column:2}
+}
+footer{border-top:1px solid var(--ln);color:var(--mut);font-size:13px;padding:18px 0 28px}
+</style>
+<dialog id="setup" aria-labelledby="sth">
+  <div class="sf">
+    <div class="sh">
+      <h2 id="sth">Setup</h2>
+      <p>Enter each box's IP address and each app's port. When an app runs on a different IP than its box (a VM, for example), fill in its own IP; otherwise leave it blank.</p>
+    </div>
+    <div class="sb" id="sbody"></div>
+    <div class="sx">
+      <span id="smsg" role="status"></span>
+      <button class="btn" id="sCancel" type="button">Cancel</button>
+      <button class="btn p" id="sSave" type="button">Save</button>
+    </div>
+  </div>
+</dialog>
+
+<footer><div class="w"><div id="foot">Status refreshes every 30 seconds. When the monitor is running, the dots show its results and it sends phone alerts; otherwise your browser checks each address itself.</div>
+  <div class="ver" id="ver" hidden><span id="verText"></span><button class="lnk" id="verCheck" type="button">Check for updates</button></div>
+</div></footer>
+
+<script>
+{
+const KEY='homelab-dash-v1';
+const N='192.168.1.';
+const DEF={setupDone:false,machines:[
+ {name:'pfSense',role:'Router / firewall',hw:'Mini PC',admin:'https://'+N+'1',x:500,y:112,services:[
+  {n:'DHCP leases',d:'Who is on the network',u:'https://'+N+'1/status_dhcp_leases.php'},
+  {n:'pfBlockerNG',d:'DNS & IP blocking',u:'https://'+N+'1/pfblockerng/pfblockerng_general.php'},
+  {n:'Traffic graph',d:'Live WAN usage',u:'https://'+N+'1/status_graph.php'}]},
+ {name:'Omada',role:'Network controller',hw:'Orange Pi Max',admin:'https://'+N+'3:8043',x:870,y:112,services:[
+  {n:'Portainer',d:'Containers on the Orange Pi',u:'https://'+N+'3:9443'}]},
+ {name:'Proxmox',role:'Hypervisor',hw:'VMs & containers',admin:'https://'+N+'10:8006',x:130,y:232,services:[
+  {n:'ownCloud',d:'Files & sync',u:'http://'+N+'20'},
+  {n:'Portainer',d:'Containers on the ownCloud VM',u:'https://'+N+'20:9443'},
+  {n:'Homepage',d:'Old dashboard',u:'http://'+N+'50:3000'}]},
+ {name:'Unraid',role:'NAS & Docker',hw:'Storage array',admin:'http://'+N+'11',x:370,y:232,services:[
+  {n:'Speedtest Tracker',d:'Scheduled speed tests',u:'http://'+N+'11:8765'},
+  {n:'MySpeed',d:'Ping & bandwidth history',u:'http://'+N+'11:5216'}]},
+ {name:'Navidrome',role:'Music server',hw:'Retired Shuttle PC',admin:'http://'+N+'12:4533',x:630,y:232,services:[
+  {n:'Portainer',d:'Containers on the Shuttle',u:'https://'+N+'12:9443'}]},
+ {name:'Smart home',role:'Cloud devices',hw:'Admin link also tests the internet connection',admin:'https://home.google.com',services:[
+  {n:'Ecobee thermostat',d:'On the network?',u:'https://www.ecobee.com/consumerportal/index.html',check:'ping://'+N+'30'},
+  {n:'Nest camera',d:'On the network?',u:'https://home.google.com',check:'ping://'+N+'31'}]}
+],links:[]};
+const COL=['#2e6f8e','#e3120b','#3d5a80','#7a4e9e','#b5651d','#2a7f62','#a23b72','#55606b'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const host=u=>{try{return new URL(u).host}catch(e){return u}};
+const col=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return COL[h%COL.length]};
+const $=id=>document.getElementById(id);
+const H=location.hostname;
+const HOME=location.protocol==='file:'||/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)|\.(local|lan|home|internal|home\.arpa|ts\.net)$/.test(H)||!H.includes('.');
+let LAN=HOME,data=structuredClone(DEF),src='built-in defaults',stat={},last=null,busy=false,via='browser',server=false,draft=null;
+
+/* ---------- dashboard ---------- */
+function nodes(){
+  $('nodes').innerHTML=data.machines.filter(m=>m.x!=null&&m.y!=null).map(m=>{
+    const lead=m.name==='pfSense',s=stat[m.check||m.admin];
+    const fill=s===undefined?'var(--ln)':s.up?'var(--up)':'var(--red)';
+    return `<a href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer"><g>
+      <rect x="${m.x-95}" y="${m.y-20}" width="190" height="${lead?40:56}" rx="7" fill="${lead?'var(--ink)':'var(--bg)'}" stroke="${s&&!s.up?'var(--red)':'var(--ink)'}" stroke-width="2"/>
+      ${LAN?`<circle cx="${m.x-76}" cy="${m.y}" r="6" fill="${fill}"/>`:''}
+      <text x="${m.x}" y="${m.y+(lead?6:2)}" text-anchor="middle" font-weight="600" font-size="16" style="fill:${lead?'var(--bg)':'var(--ink)'}">${esc(m.name)}</text>
+      ${lead?'':`<text x="${m.x}" y="${m.y+22}" text-anchor="middle" class="k">${esc(m.hw)}</text>`}
+    </g></a>`}).join('');
+}
+function badge(u){
+  if(!LAN)return '<span class="st">'+esc(host(u))+'</span>';
+  const s=stat[u];
+  if(!s&&!/^https?:/.test(u))return '<span class="st">Monitor only</span>';
+  if(!s)return '<span class="st"><span class="dot wait"></span>…</span>';
+  return s.up?`<span class="st"><span class="dot up"></span>${s.ms} ms</span>`:'<span class="st down"><span class="dot down"></span>Down</span>';
+}
+function render(){
+  const q=$('q').value.trim().toLowerCase();
+  const hit=s=>!q||[s.n,s.d,s.u].join(' ').toLowerCase().includes(q);
+  let shown=0;
+  const groups=[];for(const m of data.machines){const k=(m.vlan||'').trim();let g=groups.find(g=>g.k===k);if(!g)groups.push(g={k,ms:[]});g.ms.push(m)}
+  const named=groups.some(g=>g.k);
+  $('grid').innerHTML=groups.map(g=>{
+    const cards=g.ms.map(card).join('');
+    return cards?(named?`<h2 class="vl">${esc(g.k||'Other')}</h2>`:'')+`<div class="grid">${cards}</div>`:''}).join('');
+  function card(m){
+    const mm=[m.name,m.role,m.hw,m.vlan].join(' ').toLowerCase().includes(q);
+    const ss=(m.services||[]).filter(s=>mm||hit(s));
+    if(q&&!mm&&!ss.length)return'';
+    shown++;
+    const all=[m.check||m.admin,...(m.services||[]).map(s=>s.check||s.u)];
+    const bad=LAN&&all.some(u=>stat[u]&&!stat[u].up);
+    const ad=stat[m.check||m.admin];
+    return `<section class="box${bad?' bad':''}">
+      <h2>${esc(m.name)}<span class="role">${esc(m.role)}</span></h2>
+      <p class="hw">${esc(m.hw)} · ${(m.services||[]).length} app${(m.services||[]).length==1?'':'s'}</p>
+      <a class="adm" href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer">${LAN?`<span class="dot ${ad?ad.up?'up':'down':'wait'}"></span>`:''}Admin panel<span class="h">${esc(host(m.admin))}${LAN&&ad?' · '+(ad.up?ad.ms+' ms':'down'):''}</span></a>
+      <ul class="s">${ss.map(s=>{
+        const inner=`<span class="ic" style="background:${col(s.n)}" aria-hidden="true">${esc(String(s.n||'?').slice(0,1).toUpperCase())}</span>
+        <span><span class="nm">${esc(s.n)}</span><span class="ds">${esc(s.d)}</span></span>${badge(s.check||s.u)}`;
+        return s.u?`<li><a class="it" href="${esc(s.u)}" target="_blank" rel="noopener noreferrer">${inner}</a></li>`:`<li><div class="it">${inner}</div></li>`}).join('')}</ul>
+    </section>`}
+  $('none').hidden=shown>0;
+  $('todo').hidden=data.setupDone!==false;
+  summary();nodes();
+}
+function targets(){const t=new Set();for(const m of data.machines){t.add(m.check||m.admin);for(const s of m.services||[])t.add(s.check||s.u)}return [...t].filter(Boolean)}
+function summary(){
+  if(!LAN){$('headline').textContent='Five boxes, one front door';$('upc').innerHTML='–<small>up</small>';$('dnc').innerHTML='–<small>down</small>';return}
+  const t=targets().filter(u=>via==='monitor'||/^https?:/.test(u)),r=t.map(u=>stat[u]).filter(Boolean),up=r.filter(s=>s.up).length,dn=r.length-up;
+  $('upc').innerHTML=up+'<small>up</small>';$('dnc').innerHTML=dn+'<small>down</small>';
+  $('dnc').parentElement.parentElement.style.opacity=dn?1:.35;
+  if(r.length<t.length&&!last)return;
+  const names=data.machines.filter(m=>[m.check||m.admin,...(m.services||[]).map(s=>s.check||s.u)].some(u=>stat[u]&&!stat[u].up)).map(m=>m.name);
+  $('headline').textContent=dn?`${dn} down on ${names.join(', ')}`:'Everything is up';
+}
+async function probe(u){
+  const c=new AbortController(),to=setTimeout(()=>c.abort(),4000),t=performance.now();
+  try{await fetch(u,{mode:'no-cors',cache:'no-store',signal:c.signal});return{up:true,ms:Math.round(performance.now()-t)}}
+  catch(e){return{up:false}}finally{clearTimeout(to)}
+}
+async function fromMonitor(){
+  try{
+    const r=await fetch('status.json',{cache:'no-store'});if(!r.ok)return false;
+    const d=await r.json(),at=new Date(d.checked);
+    if(!(at>0)||Date.now()-at>Math.max(3*(d.interval||60),180)*1000)return false;
+    const s={};for(const [u,v] of Object.entries(d.results||{}))s[u]={up:!!v.up,ms:v.ms};
+    stat=s;last=at;via='monitor';return true;
+  }catch(e){return false}
+}
+async function checkAll(){
+  if(!LAN||busy)return;busy=true;$('when').textContent='Checking…';
+  if(!(await fromMonitor())){
+    if(!HOME){busy=false;$('when').textContent='Monitor is not reporting';$('headline').textContent='Monitor is not reporting';return}
+    via='browser';
+    await Promise.all(targets().filter(u=>/^https?:/.test(u)).map(async u=>{stat[u]=await probe(u);render()}));
+    last=new Date();
+  }
+  busy=false;
+  $('when').textContent=(via==='monitor'?'Monitor checked ':'Checked ')+last.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'});
+  render();
+}
+function modeLine(){
+  $('mode').textContent=server?'Layout saved on the server: every device and the monitor use it.':
+    LAN?`Layout from ${src}.`:'Preview: status dots appear when this page runs on one of your boxes. Changes made in Setup here are kept in this browser only.';
+}
+
+/* ---------- setup: URLs <-> form rows ---------- */
+const TYPES=[['https','https'],['http','http'],['ping','ping'],['tcp','tcp port']];
+function split(u){
+  try{const x=new URL(u);const scheme=x.protocol.replace(':','');
+    return{scheme,host:x.hostname,port:x.port,path:(x.pathname==='/'?'':x.pathname)+x.search+x.hash}}
+  catch(e){
+    const m=/^(ping|tcp):\/\/([^/:]+)(?::(\d+))?/.exec(u||'');
+    return m?{scheme:m[1],host:m[2],port:m[3]||'',path:''}:{scheme:'https',host:'',port:'',path:''}}
+}
+function toDraft(d){
+  return{...d,machines:d.machines.map(m=>{
+    const a=split(m.admin);
+    return{keep:m,name:m.name||'',role:m.role||'',hw:m.hw||'',vlan:m.vlan||'',ip:a.host,aScheme:a.scheme==='http'?'http':'https',aPort:a.port,aPath:a.path,
+      apps:(m.services||[]).map(s=>{
+        let r;
+        if(s.check&&/^(ping|tcp):/.test(s.check)){const c=split(s.check);r={type:c.scheme,host:c.host,port:c.port,link:s.u||''}}
+        else{const c=split(s.u);r={type:c.scheme==='http'?'http':'https',host:c.host,port:c.port,link:c.path,check:s.check}}
+        if(r.host===a.host)r.host='';
+        return{n:s.n||'',d:s.d||'',...r}})}})};
+}
+function fromDraft(dr){
+  const out={...dr,setupDone:true,machines:dr.machines.map(m=>{
+    const ip=m.ip.trim(),ap=m.aPort.trim(),pa=m.aPath.trim();
+    const mach={...m.keep,name:m.name.trim(),role:m.role.trim(),hw:m.hw.trim(),vlan:m.vlan.trim(),
+      admin:`${m.aScheme}://${ip}${ap?':'+ap:''}${pa&&!pa.startsWith('/')?'/':''}${pa}`,
+      services:m.apps.map(a=>{
+        const h=(a.host.trim()||ip),p=a.port.trim(),l=a.link.trim();
+        const s={n:a.n.trim(),d:a.d.trim()};
+        if(a.type==='ping'){s.u=l;s.check='ping://'+h}
+        else if(a.type==='tcp'){s.u=l;s.check=`tcp://${h}:${p}`}
+        else{s.u=`${a.type}://${h}${p?':'+p:''}${l&&!l.startsWith('/')?'/':''}${l}`;if(a.check)s.check=a.check}
+        return s})};
+    delete mach.keep;delete mach.apps;
+    return mach})};
+  return out;
+}
+function problems(dr){
+  const bad=[],port=v=>v===''||(/^\d+$/.test(v)&&+v>0&&+v<65536);
+  dr.machines.forEach((m,i)=>{
+    if(!m.name.trim())bad.push([`m${i}-name`,'Every box needs a name.']);
+    if(/\s/.test(m.ip.trim())||!m.ip.trim())bad.push([`m${i}-ip`,`${m.name||'A box'} needs an IP address.`]);
+    if(!port(m.aPort.trim()))bad.push([`m${i}-aPort`,`${m.name||'A box'}: admin port must be a number from 1 to 65535.`]);
+    m.apps.forEach((a,j)=>{
+      if(!a.n.trim())bad.push([`a${i}-${j}-n`,`An app on ${m.name||'a box'} needs a name.`]);
+      if(!port(a.port.trim()))bad.push([`a${i}-${j}-port`,`${a.n||'An app'}: port must be a number from 1 to 65535.`]);
+      if(a.type==='tcp'&&!a.port.trim())bad.push([`a${i}-${j}-port`,`${a.n||'An app'}: a TCP check needs a port.`]);
+      if(/\s/.test(a.host.trim()))bad.push([`a${i}-${j}-host`,`${a.n||'An app'}: the IP can't contain spaces.`]);
+    })});
+  return bad;
+}
+
+/* ---------- setup: drawing ---------- */
+const sel=(id,v,opts,lab)=>`<select id="${id}" aria-label="${esc(lab)}">${opts.map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
+const inp=(id,v,ph,lab,mode)=>`<input id="${id}" value="${esc(v)}" placeholder="${esc(ph)}" aria-label="${esc(lab)}" autocomplete="off" spellcheck="false"${mode?` inputmode="${mode}"`:''}>`;
+function drawSetup(){
+  const b=$('sbody');const y=b.scrollTop;
+  b.innerHTML=draft.machines.map((m,i)=>`
+  <section class="mc">
+    <div class="mh"><h3>${esc(m.name||'New box')}</h3><button class="rm" type="button" data-act="delBox" data-i="${i}">Remove box</button></div>
+    <div class="f">
+      <label>Name${inp(`m${i}-name`,m.name,'e.g. Proxmox','Box name')}</label>
+      <label>What it does${inp(`m${i}-role`,m.role,'e.g. Hypervisor','What it does')}</label>
+      <label>Hardware or note${inp(`m${i}-hw`,m.hw,'e.g. Mini PC','Hardware or note')}</label>
+      <label>Network / VLAN${inp(`m${i}-vlan`,m.vlan,'e.g. Servers (VLAN 20)','Network or VLAN')}</label>
+    </div>
+    <div class="adr">
+      <label>IP address${inp(`m${i}-ip`,m.ip,'192.168.1.10','IP address','decimal')}</label>
+      <label>Admin page${sel(`m${i}-aScheme`,m.aScheme,[['https','https'],['http','http']],'Admin page protocol')}</label>
+      <label>Admin port${inp(`m${i}-aPort`,m.aPort,'default','Admin port','numeric')}</label>
+      <label>Admin path${inp(`m${i}-aPath`,m.aPath,'optional','Admin path')}</label>
+    </div>
+    <div class="ah"><span>App</span><span>Description</span><span>Type</span><span>IP (if different)</span><span>Port</span><span>Path or link</span><span></span></div>
+    ${m.apps.map((a,j)=>`
+    <div class="ar">
+      <label><span>App</span>${inp(`a${i}-${j}-n`,a.n,'Name','App name')}</label>
+      <label><span>Description</span>${inp(`a${i}-${j}-d`,a.d,'Description','Description')}</label>
+      <label><span>Type</span>${sel(`a${i}-${j}-type`,a.type,TYPES,'Check type')}</label>
+      <label><span>IP (if different)</span>${inp(`a${i}-${j}-host`,a.host,m.ip?'same: '+m.ip:'same as box','IP if different from the box','decimal')}</label>
+      <label><span>Port</span>${inp(`a${i}-${j}-port`,a.port,a.type==='ping'?'–':'port','Port','numeric')}</label>
+      <label class="w2"><span>${a.type==='ping'||a.type==='tcp'?'Link to open':'Path'}</span>${inp(`a${i}-${j}-link`,a.link,a.type==='ping'||a.type==='tcp'?'https://… (optional)':'/ (optional)',a.type==='ping'||a.type==='tcp'?'Link to open':'Path')}</label>
+      <button class="x" type="button" data-act="delApp" data-i="${i}" data-j="${j}" aria-label="Remove ${esc(a.n||'app')}">×</button>
+    </div>`).join('')}
+    <button class="add" type="button" data-act="addApp" data-i="${i}">+ Add app</button>
+  </section>`).join('')+`
+  <button class="add" type="button" data-act="addBox" style="background:var(--bg)">+ Add box</button>
+  <p class="hint">Boxes with the same Network / VLAN name are grouped together on the dashboard. Leave it blank everywhere for one list.</p>
+  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Boxes you add appear in the panels; the map keeps the original five.</p>
+  <details class="adv"><summary>Advanced: edit as JSON</summary>
+    <p class="hint">For bulk changes. Apply copies this text into the form above; then Save.</p>
+    <textarea id="cfg" spellcheck="false" aria-label="Layout as JSON">${esc(JSON.stringify(fromDraft(draft),null,2))}</textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button class="btn" type="button" data-act="applyJson">Apply</button>
+      <button class="btn" type="button" data-act="copyJson">Copy</button>
+      <button class="btn" type="button" data-act="defaults">Load example layout</button>
+    </div>
+  </details>`;
+  b.scrollTop=y;
+}
+function msg(t,bad){$('smsg').textContent=t;$('smsg').className=bad?'bad':''}
+function openSetup(keep){
+  if(!keep)draft=toDraft(structuredClone(data));
+  msg(server?'Saving updates every device and the monitor.':LAN?'This copy can’t write to the server, so Save keeps changes in this browser.':'Preview: Save keeps changes in this browser.');
+  drawSetup();
+  if(!$('setup').open)$('setup').showModal();
+}
+async function saveSetup(){
+  document.querySelectorAll('#sbody .err').forEach(e=>e.classList.remove('err'));
+  const bad=problems(draft);
+  if(bad.length){for(const [id] of bad)$(id)?.classList.add('err');$(bad[0][0])?.focus();msg(bad[0][1]+(bad.length>1?` (${bad.length-1} more highlighted)`:''),true);return}
+  const out=fromDraft(draft);
+  $('sSave').disabled=true;msg('Saving…');
+  let where='browser';
+  if(server){
+    try{
+      const r=await fetch('api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(out)});
+      if(r.ok){where='server';try{localStorage.removeItem(KEY)}catch(e){}}
+      else{const t=await r.text();$('sSave').disabled=false;msg('Not saved: '+(t||'server said '+r.status),true);return}
+    }catch(e){$('sSave').disabled=false;msg('Not saved: can’t reach the server.',true);return}
+  }
+  if(where==='browser'){try{localStorage.setItem(KEY,JSON.stringify(out))}catch(e){}src='edits saved in this browser'}
+  $('sSave').disabled=false;
+  data=out;draft=null;stat={};last=null;$('setup').close();modeLine();render();
+  setTimeout(checkAll,where==='server'?2500:0);
+}
+
+/* ---------- setup: events ---------- */
+$('sbody').addEventListener('input',e=>{
+  const id=e.target.id;if(!draft||!id||id==='cfg')return;
+  let m=/^m(\d+)-(\w+)$/.exec(id);
+  if(m){draft.machines[+m[1]][m[2]]=e.target.value;if(m[2]==='name')e.target.closest('.mc').querySelector('h3').textContent=e.target.value||'New box';
+    if(m[2]==='ip')draft.machines[+m[1]].apps.forEach((a,j)=>{const h=$(`a${m[1]}-${j}-host`);if(h)h.placeholder=e.target.value?'same: '+e.target.value:'same as box'});
+    e.target.classList.remove('err');return}
+  m=/^a(\d+)-(\d+)-(\w+)$/.exec(id);
+  if(m){const a=draft.machines[+m[1]].apps[+m[2]];a[m[3]]=e.target.value;e.target.classList.remove('err');
+    if(m[3]==='type'){if(a.type==='ping')a.port='';drawSetup()}}
+});
+$('sbody').addEventListener('click',async e=>{
+  const t=e.target.closest('[data-act]');if(!t)return;
+  const i=+t.dataset.i,j=+t.dataset.j,act=t.dataset.act;
+  if(act==='addApp'){draft.machines[i].apps.push({n:'',d:'',type:'http',host:'',port:'',link:''});drawSetup();$(`a${i}-${draft.machines[i].apps.length-1}-n`).focus()}
+  if(act==='delApp'){draft.machines[i].apps.splice(j,1);drawSetup()}
+  if(act==='addBox'){draft.machines.push({keep:{},name:'',role:'',hw:'',vlan:'',ip:'',aScheme:'http',aPort:'',aPath:'',apps:[]});drawSetup();$(`m${draft.machines.length-1}-name`).focus()}
+  if(act==='delBox'){const nm=draft.machines[i].name||'this box';if(t.dataset.sure){draft.machines.splice(i,1);drawSetup();msg(`Removed ${nm}. Cancel to undo.`)}else{t.dataset.sure=1;t.textContent='Click again to remove'}}
+  if(act==='applyJson'){try{const d=JSON.parse($('cfg').value);if(!Array.isArray(d.machines))throw new Error('Needs a "machines" list.');draft=toDraft(d);drawSetup();msg('Applied. Check the fields, then Save.')}catch(err){msg('Not applied: '+err.message,true)}}
+  if(act==='copyJson'){try{await navigator.clipboard.writeText($('cfg').value);msg('Copied.')}catch(err){$('cfg').select();msg('Selected; press Ctrl+C to copy.')}}
+  if(act==='defaults'){draft=toDraft(structuredClone(DEF));drawSetup();msg('Example layout loaded. Save to use it.')}
+});
+$('openSetup').addEventListener('click',()=>openSetup());
+$('todoBtn').addEventListener('click',()=>openSetup());
+$('sCancel').addEventListener('click',()=>{draft=null;$('setup').close()});
+$('setup').addEventListener('cancel',()=>{draft=null});
+$('sSave').addEventListener('click',saveSetup);
+
+$('q').addEventListener('input',render);
+document.addEventListener('keydown',e=>{const a=document.activeElement.tagName;if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(a)&&!$('setup').open){e.preventDefault();$('q').focus()}});
+$('check').addEventListener('click',checkAll);
+
+/* ---------- version + updates ---------- */
+async function version(refresh){
+  if(!server)return;
+  try{
+    const r=await fetch('api/version'+(refresh?'?refresh=1':''),{cache:'no-store'});if(!r.ok)return;
+    const v=await r.json();
+    $('ver').hidden=false;
+    const repo=v.repo?` · <a href="https://github.com/${esc(v.repo)}" target="_blank" rel="noopener noreferrer">${esc(v.repo)}</a>`:'';
+    let s=`Version <b>${esc(v.current)}</b>`;
+    if(!v.enabled)s+=' · update check off';
+    else if(v.update)s+=` · <span class="new">${esc(v.latest)} available</span>`;
+    else if(v.latest)s+=' · up to date';
+    else if(v.error)s+=' · couldn’t check for updates';
+    $('verText').innerHTML=s+repo;
+    $('verCheck').hidden=!v.enabled;
+    $('upd').hidden=!v.update;
+    if(v.update)$('updText').textContent=`Update available: version ${v.latest} (you have ${v.current}).`;
+    if(refresh)$('verCheck').textContent=v.update?'Check for updates':'Checked just now';
+  }catch(e){}
+}
+$('verCheck').addEventListener('click',()=>{$('verCheck').textContent='Checking…';version(true)});
+$('updHow').addEventListener('click',()=>{const o=$('updSteps').hidden;$('updSteps').hidden=!o;$('updHow').setAttribute('aria-expanded',String(o))});
+
+/* ---------- start ---------- */
+async function boot(saved){
+  try{const r=await fetch('api/config',{cache:'no-store'});if(r.ok){const d=await r.json();if(Array.isArray(d.machines)){data=d;src='the server';server=true}}}catch(e){}
+  if(!server){
+    let local=null;try{local=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+    if(local&&Array.isArray(local.machines)){data=local;src='edits saved in this browser'}
+    else{try{const r=await fetch('config.json',{cache:'no-store'});if(r.ok){const d=await r.json();if(Array.isArray(d.machines)){data=d;src='config.json'}}}catch(e){}}
+  }
+  if(!HOME&&await fromMonitor())LAN=true;
+  modeLine();
+  $('check').hidden=!LAN;
+  if(!LAN)$('foot').textContent='This copy is a preview. Run it on one of your boxes to get live status, phone alerts and a setup screen that saves for every device.';
+  if(saved?.q)$('q').value=saved.q;
+  render();checkAll();
+  if(saved?.draft){draft=saved.draft;openSetup(true)}
+  version();setInterval(version,3600000);
+  if(LAN)setInterval(()=>{if(!document.hidden)checkAll()},30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LAN&&(!last||Date.now()-last>30000))checkAll()});
+}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({q:$('q').value,draft:$('setup').open?draft:null}));
+hot?.ready?hot.ready(boot):boot(hot?.data??{});
+}
+</script>
+</body>
+</html>

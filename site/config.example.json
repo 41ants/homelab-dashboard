@@ -1,0 +1,126 @@
+{
+  "setupDone": false,
+  "machines": [
+    {
+      "name": "pfSense",
+      "role": "Router / firewall",
+      "hw": "Mini PC",
+      "admin": "https://192.168.1.1",
+      "x": 500,
+      "y": 112,
+      "services": [
+        {
+          "n": "DHCP leases",
+          "d": "Who is on the network",
+          "u": "https://192.168.1.1/status_dhcp_leases.php"
+        },
+        {
+          "n": "pfBlockerNG",
+          "d": "DNS & IP blocking",
+          "u": "https://192.168.1.1/pfblockerng/pfblockerng_general.php"
+        },
+        {
+          "n": "Traffic graph",
+          "d": "Live WAN usage",
+          "u": "https://192.168.1.1/status_graph.php"
+        }
+      ]
+    },
+    {
+      "name": "Omada",
+      "role": "Network controller",
+      "hw": "Orange Pi Max",
+      "admin": "https://192.168.1.3:8043",
+      "x": 870,
+      "y": 112,
+      "services": [
+        {
+          "n": "Portainer",
+          "d": "Containers on the Orange Pi",
+          "u": "https://192.168.1.3:9443"
+        }
+      ]
+    },
+    {
+      "name": "Proxmox",
+      "role": "Hypervisor",
+      "hw": "VMs & containers",
+      "admin": "https://192.168.1.10:8006",
+      "x": 130,
+      "y": 232,
+      "services": [
+        {
+          "n": "ownCloud",
+          "d": "Files & sync",
+          "u": "http://192.168.1.20"
+        },
+        {
+          "n": "Portainer",
+          "d": "Containers on the ownCloud VM",
+          "u": "https://192.168.1.20:9443"
+        },
+        {
+          "n": "Homepage",
+          "d": "Old dashboard",
+          "u": "http://192.168.1.50:3000"
+        }
+      ]
+    },
+    {
+      "name": "Unraid",
+      "role": "NAS & Docker",
+      "hw": "Storage array",
+      "admin": "http://192.168.1.11",
+      "x": 370,
+      "y": 232,
+      "services": [
+        {
+          "n": "Speedtest Tracker",
+          "d": "Scheduled speed tests",
+          "u": "http://192.168.1.11:8765"
+        },
+        {
+          "n": "MySpeed",
+          "d": "Ping & bandwidth history",
+          "u": "http://192.168.1.11:5216"
+        }
+      ]
+    },
+    {
+      "name": "Navidrome",
+      "role": "Music server",
+      "hw": "Retired Shuttle PC",
+      "admin": "http://192.168.1.12:4533",
+      "x": 630,
+      "y": 232,
+      "services": [
+        {
+          "n": "Portainer",
+          "d": "Containers on the Shuttle",
+          "u": "https://192.168.1.12:9443"
+        }
+      ]
+    },
+    {
+      "name": "Smart home",
+      "role": "Cloud devices",
+      "hw": "Admin link also tests the internet connection",
+      "admin": "https://home.google.com",
+      "services": [
+        {
+          "n": "Ecobee thermostat",
+          "d": "On the network?",
+          "u": "https://www.ecobee.com/consumerportal/index.html",
+          "check": "ping://192.168.1.30"
+        },
+        {
+          "n": "Nest camera",
+          "d": "On the network?",
+          "u": "https://home.google.com",
+          "check": "ping://192.168.1.31"
+        }
+      ]
+    }
+  ],
+  "links": []
+}

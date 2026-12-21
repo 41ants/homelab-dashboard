@@ -1,0 +1,21 @@
+# Paste this into Portainer: Stacks > Add stack > Web editor.
+# Updating later: Stacks > homelab > Update the stack, with "Re-pull image" on.
+
+services:
+  homelab:
+    image: ghcr.io/41ants/homelab-dashboard:latest
+    container_name: homelab
+    ports:
+      - "8090:8090"                  # Orange Pi: 8088 belongs to Omada
+    volumes:
+      - /opt/homelab-dashboard/site:/data   # your setup lives here and survives updates
+    environment:
+      PORT: "8090"
+      INTERVAL: "60"                 # seconds between checks
+      FAILS: "2"                     # failed checks in a row before alerting
+      NTFY_URL: ${NTFY_URL:-}        # phone alerts (optional)
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      HC_URL: ${HC_URL:-}            # healthchecks.io watchdog (optional)
+      DASH_URL: ${DASH_URL:-}        # link opened when you tap an alert (optional)
+      TZ: America/New_York
+    restart: unless-stopped

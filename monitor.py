@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Homelab monitor: serves the dashboard page and its setup screen, checks
+every address in config.json, writes status.json for the dashboard, pushes
+phone alerts through ntfy when something goes down or comes back, and pings
+healthchecks.io so you hear about it if the whole house (or this monitor)
+goes offline.
+
+A check can be a web address (http/https), ping://<ip> for devices with no
+web page, or tcp://<ip>:<port>.
+
+Standard library only. Settings come from environment variables:
+  CONFIG        path to config.json            (default /site/config.json)
+  STATUS        path to write status.json      (default: next to config.json)
+  INTERVAL      seconds between rounds         (default 60)
+  TIMEOUT       seconds per check              (default 5)
+  FAILS         failed rounds before alerting  (default 2)
+  NTFY_URL      e.g. https://ntfy.sh/my-secret-topic   (optional)
+  NTFY_TOKEN    access token if your topic needs one   (optional)
+  HC_URL        e.g. https://hc-ping.com/<uuid>        (optional)
+  DASH_URL      link opened when you tap an alert      (optional)
+  PORT          port for the dashboard page            (default 8088, 0 = off)
+  ALLOW_REMOTE_SETUP=1  allow setup saves through the tunnel (default: home only)
+  DATA          folder for config.json + status.json   (image default /data)
+  UPDATE_CHECK=0        turn off the GitHub "update available" check
+"""
+import http.server, ipaddress, json, os, ssl, socket, subprocess, threading, time, urllib.request, urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+E = os.environ.get
+DATA = E("DATA", "")                    # set in the image: /data holds config.json + status.json
+CONFIG = E("CONFIG", os.path.join(DATA, "config.json") if DATA else "/site/config.json")
+INTERVAL = int(E("INTERVAL", "60"))
+TIMEOUT = float(E("TIMEOUT", "5"))
+FAILS = max(1, int(E("FAILS", "2")))
+NTFY_URL, NTFY_TOKEN = E("NTFY_URL", ""), E("NTFY_TOKEN", "")
+HC_URL, DASH_URL = E("HC_URL", ""), E("DASH_URL", "")
+PORT = int(E("PORT", "8088"))          # 0 turns the built-in web server off
+SITE = E("SITE", os.path.dirname(os.path.abspath(CONFIG)))
+ALLOW_REMOTE_SETUP = E("ALLOW_REMOTE_SETUP", "") == "1"
+STATUS = E("STATUS", os.path.join(os.path.dirname(os.path.abspath(CONFIG)), "status.json"))
+APP_VERSION = E("APP_VERSION", "dev")   # baked into the image at build time
+APP_REPO = E("APP_REPO", "")            # owner/name on GitHub, for the update check
+UPDATE_CHECK = E("UPDATE_CHECK", "1") != "0" and bool(APP_REPO)
+UPDATE_EVERY = 6 * 3600
+
+# Home lab boxes use self-signed certificates; reaching them is what counts.
+CTX = ssl.create_default_context()
+CTX.check_hostname = False
+CTX.verify_mode = ssl.CERT_NONE
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None  # a redirect is an answer: the service is up
+
+
+OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=CTX), NoRedirect)
+
+
+def log(msg):
+    print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+
+
+def probe(url):
+    if url.startswith("ping://"):
+        return ping(url[7:].strip("/"))
+    if url.startswith("tcp://"):
+        return tcp(url[6:].strip("/"))
+    t = time.monotonic()
+    req = urllib.request.Request(url, method="GET", headers={"User-Agent": "homelab-monitor"})
+    try:
+        with OPENER.open(req, timeout=TIMEOUT) as r:
+            r.read(256)
+            code = r.status
+    except urllib.error.HTTPError as e:
+        code = e.code  # 401/403/404/3xx still means something answered
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        return {"up": False, "error": str(reason)[:120]}
+    ms = round((time.monotonic() - t) * 1000)
+    if code >= 500:
+        return {"up": False, "ms": ms, "code": code, "error": f"HTTP {code}"}
+    return {"up": True, "ms": ms, "code": code}
+
+
+def ping(host):
+    """ICMP ping, for devices with no web page (thermostats, cameras)."""
+    t = time.monotonic()
+    try:
+        r = subprocess.run(["ping", "-c", "1", "-W", str(max(1, int(TIMEOUT))), host],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=TIMEOUT + 2)
+    except Exception as e:
+        return {"up": False, "error": f"ping failed: {e}"[:120]}
+    if r.returncode == 0:
+        return {"up": True, "ms": round((time.monotonic() - t) * 1000)}
+    return {"up": False, "error": "no ping reply"}
+
+
+def tcp(hostport):
+    """Open a TCP connection, for non-web ports (e.g. tcp://192.168.1.1:53)."""
+    host, _, port = hostport.rpartition(":")
+    t = time.monotonic()
+    try:
+        with socket.create_connection((host, int(port)), timeout=TIMEOUT):
+            pass
+        return {"up": True, "ms": round((time.monotonic() - t) * 1000)}
+    except Exception as e:
+        return {"up": False, "error": str(e)[:120]}
+
+
+def targets(cfg):
+    """{url: label} for every machine admin page and service."""
+    out = {}
+    for m in cfg.get("machines", []):
+        u = m.get("check") or m.get("admin")
+        if u:
+            out.setdefault(u, f"{m.get('name', '?')} admin")
+        for s in m.get("services", []):
+            u = s.get("check") or s.get("u")
+            if u:
+                out.setdefault(u, f"{s.get('n', '?')} on {m.get('name', '?')}")
+    return out
+
+
+def post(url, body=b"", headers=None):
+    try:
+        req = urllib.request.Request(url, data=body, headers=headers or {}, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            r.read()
+        return True
+    except Exception as e:  # never let alerting crash the loop
+        log(f"could not reach {url.split('/')[2] if '//' in url else url}: {e}")
+        return False
+
+
+def notify(title, body, down):
+    log(f"ALERT {title}: {body}")
+    if not NTFY_URL:
+        return
+    h = {"Title": title, "Priority": "high" if down else "default",
+         "Tags": "red_circle" if down else "green_circle"}
+    if NTFY_TOKEN:
+        h["Authorization"] = f"Bearer {NTFY_TOKEN}"
+    if DASH_URL:
+        h["Click"] = DASH_URL
+    post(NTFY_URL, body.encode(), h)
+
+
+def write_status(results, labels):
+    data = {"checked": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "interval": INTERVAL,
+            "results": {u: {**r, "label": labels.get(u, u)} for u, r in results.items()}}
+    tmp = STATUS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, STATUS)
+
+
+def main():
+    log(f"monitor starting: every {INTERVAL}s, alert after {FAILS} failed round(s); "
+        f"ntfy {'on' if NTFY_URL else 'off'}, healthchecks {'on' if HC_URL else 'off'}")
+    streak, alerted = {}, set()
+    first = True
+    while True:
+        start = time.monotonic()
+        try:
+            with open(CONFIG) as f:
+                labels = targets(json.load(f))
+        except Exception as e:
+            log(f"cannot read {CONFIG}: {e}")
+            labels = {}
+        urls = list(labels)
+        with ThreadPoolExecutor(max_workers=16) as ex:
+            results = dict(zip(urls, ex.map(probe, urls)))
+
+        went_down, came_up = [], []
+        for u, r in results.items():
+            if r["up"]:
+                streak[u] = 0
+                if u in alerted:
+                    alerted.discard(u)
+                    came_up.append(labels[u])
+            else:
+                streak[u] = streak.get(u, 0) + 1
+                if streak[u] >= FAILS and u not in alerted:
+                    alerted.add(u)
+                    went_down.append(f"{labels[u]} ({r.get('error', 'no answer')})")
+        for u in list(alerted):  # removed from config
+            if u not in results:
+                alerted.discard(u)
+
+        if went_down:
+            n = len(went_down)
+            notify(f"{n} service{'s' if n > 1 else ''} down" if n > 1 else f"{went_down[0].split(' (')[0]} is down",
+                   "\n".join(went_down), True)
+        if came_up and not first:
+            n = len(came_up)
+            notify(f"{n} services back up" if n > 1 else f"{came_up[0]} is back up", "\n".join(came_up), False)
+
+        try:
+            write_status(results, labels)
+        except Exception as e:
+            log(f"cannot write {STATUS}: {e}")
+
+        if HC_URL:
+            down = sum(1 for r in results.values() if not r["up"])
+            post(HC_URL, f"{len(results) - down} up, {down} down".encode())
+
+        up = sum(1 for r in results.values() if r["up"])
+        log(f"{up}/{len(results)} up")
+        first = False
+        WAKE.wait(max(1, INTERVAL - (time.monotonic() - start)))
+        WAKE.clear()
+
+
+# ---------------- web server: the dashboard page + setup saves ----------------
+
+WAKE = threading.Event()  # set after a setup save so the next round runs now
+MAX_BODY = 512 * 1024
+
+
+def from_home(handler):
+    """Setup saves are accepted only from inside the house (any private IP,
+    VLANs included), never through the Cloudflare tunnel or another proxy."""
+    if ALLOW_REMOTE_SETUP:
+        return True
+    h = handler.headers
+    if h.get("Cf-Connecting-Ip") or h.get("X-Forwarded-For") or h.get("Forwarded"):
+        return False
+    try:
+        ip = ipaddress.ip_address(handler.client_address[0])
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return False
+
+
+def valid_config(d):
+    if not isinstance(d, dict) or not isinstance(d.get("machines"), list):
+        return "needs a list called machines"
+    for m in d["machines"]:
+        if not isinstance(m, dict) or not str(m.get("name", "")).strip():
+            return "every box needs a name"
+        if not isinstance(m.get("services", []), list):
+            return f"{m.get('name')}: services must be a list"
+        for k in ("admin",):
+            if not isinstance(m.get(k, ""), str):
+                return f"{m.get('name')}: {k} must be text"
+    return None
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=SITE, **k)
+
+    def log_message(self, fmt, *args):
+        pass  # keep the container log to monitor lines
+
+    def end_headers(self):
+        if self.path.split("?")[0].endswith((".json", ".html", "/")) or self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def reply(self, code, body, ctype="text/plain; charset=utf-8"):
+        b = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def send_file(self, path):
+        try:
+            with open(path, "rb") as f:
+                return self.reply(200, f.read(), "application/json")
+        except FileNotFoundError:
+            return self.reply(404, "not found")
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if p in ("/api/config", "/config.json"):
+            return self.send_file(CONFIG)
+        if p == "/status.json":
+            return self.send_file(STATUS)
+        if p == "/api/version":
+            if "refresh" in self.path:
+                check_update(force=True)
+            return self.reply(200, json.dumps(version_info()), "application/json")
+        if p.endswith((".tmp", "config.example.json")):
+            return self.reply(404, "not found")
+        return super().do_GET()
+
+    def do_PUT(self):
+        if self.path.split("?")[0] != "/api/config":
+            return self.reply(404, "not found")
+        if not from_home(self):
+            return self.reply(403, "Setup can only be saved from inside your home network.")
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > MAX_BODY:
+            return self.reply(413, "layout is empty or too large")
+        try:
+            d = json.loads(self.rfile.read(n))
+        except Exception:
+            return self.reply(400, "that isn't valid JSON")
+        bad = valid_config(d)
+        if bad:
+            return self.reply(400, bad)
+        tmp = CONFIG + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f, indent=2)
+            f.write("\n")
+        os.replace(tmp, CONFIG)
+        log(f"setup saved from {self.client_address[0]}: {len(d['machines'])} boxes")
+        WAKE.set()
+        return self.reply(200, "saved")
+
+    do_POST = do_PUT
+
+
+# ---------------- update check: is there a newer version on GitHub? ----------------
+
+UPD = {"latest": None, "checked": None, "error": None, "told": None}
+UPD_LOCK = threading.Lock()
+
+
+def vtuple(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("v").split("."))
+    except ValueError:
+        return ()
+
+
+def check_update(force=False):
+    if not UPDATE_CHECK:
+        return
+    with UPD_LOCK:
+        last = UPD["checked"]
+        if not force and last and time.time() - last < UPDATE_EVERY:
+            return
+        if force and last and time.time() - last < 30:
+            return  # someone just checked
+        url = E("UPDATE_URL") or f"https://raw.githubusercontent.com/{APP_REPO}/main/VERSION?t={int(time.time())}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "homelab-dashboard", "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                latest = r.read(64).decode().strip()
+            if not vtuple(latest):
+                raise ValueError(f"unexpected VERSION contents: {latest!r}")
+            UPD.update(latest=latest, error=None)
+        except Exception as e:
+            UPD["error"] = str(e)[:160]
+            log(f"update check failed: {UPD['error']}")
+        UPD["checked"] = time.time()
+        newer = UPD["latest"] and vtuple(UPD["latest"]) > vtuple(APP_VERSION)
+        if newer and UPD["told"] != UPD["latest"]:
+            UPD["told"] = UPD["latest"]
+            log(f"update available: {APP_VERSION} -> {UPD['latest']}")
+            if NTFY_URL:
+                h = {"Title": f"Dashboard update {UPD['latest']} available", "Priority": "low", "Tags": "package"}
+                if NTFY_TOKEN:
+                    h["Authorization"] = f"Bearer {NTFY_TOKEN}"
+                post(NTFY_URL, b"In Portainer: Stacks > homelab > Update the stack, with Re-pull image turned on.", h)
+
+
+def version_info():
+    latest = UPD["latest"]
+    return {"current": APP_VERSION, "latest": latest, "repo": APP_REPO,
+            "update": bool(latest and vtuple(latest) > vtuple(APP_VERSION)),
+            "checked": datetime.fromtimestamp(UPD["checked"], timezone.utc).isoformat(timespec="seconds") if UPD["checked"] else None,
+            "error": UPD["error"], "enabled": UPDATE_CHECK}
+
+
+def update_loop():
+    while True:
+        check_update()
+        time.sleep(600)
+
+
+def seed_config():
+    """First run in a fresh /data folder: start from the example layout."""
+    example = os.path.join(SITE, "config.example.json")
+    if not os.path.exists(CONFIG) and os.path.exists(example):
+        os.makedirs(os.path.dirname(os.path.abspath(CONFIG)), exist_ok=True)
+        with open(example, "rb") as src, open(CONFIG, "wb") as dst:
+            dst.write(src.read())
+        log(f"no config yet: started {CONFIG} from the example layout")
+
+
+def serve():
+    srv = http.server.ThreadingHTTPServer(("", PORT), Handler)
+    srv.daemon_threads = True
+    log(f"dashboard on http://0.0.0.0:{PORT} (serving {SITE})")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    log(f"homelab-dashboard {APP_VERSION}" + (f" ({APP_REPO})" if APP_REPO else ""))
+    seed_config()
+    if PORT:
+        threading.Thread(target=serve, daemon=True).start()
+    if UPDATE_CHECK:
+        threading.Thread(target=update_loop, daemon=True).start()
+    main()

@@ -1,0 +1,64 @@
+# homelab-dashboard
+
+A start page for the home lab. It has:
+- a network map and a panel for each box, grouped by VLAN, with a live up/down dot on every admin page and app
+- a **Setup** screen to enter IPs, ports and apps, saved for every device
+- phone alerts (ntfy) when something goes down or comes back, plus a watchdog in case the whole house goes offline (healthchecks.io)
+- the version number at the bottom, and a banner when a newer version is on GitHub
+
+The image is `ghcr.io/41ants/homelab-dashboard:latest` and runs on x86 (Unraid, Proxmox) and ARM (Orange Pi).
+
+## Install or switch over in Portainer (Orange Pi)
+
+1. Go to **Stacks → homelab → Editor**. For a new install, use **Stacks → Add stack** → name `homelab` → **Web editor** instead.
+2. Replace the contents with [`docker-compose.yml`](docker-compose.yml).
+3. Click **Update the stack** (or **Deploy the stack**), with **Re-pull image** turned on.
+4. Open `http://<orange-pi-ip>:8090`. The version appears at the bottom of the page.
+
+Your setup is kept: the stack mounts `/opt/homelab-dashboard/site` as `/data`, which is where `config.json` has been all along. On a brand-new folder, the dashboard starts from the example layout.
+
+Alerts are optional and go under **Environment variables** on the stack. `NTFY_URL` (for example `https://ntfy.sh/<long-random-topic>`) turns on phone alerts. `HC_URL` (a healthchecks.io ping URL) turns on the "whole house is offline" watchdog.
+
+## Updating
+
+When the page shows **Update available**:
+
+1. In Portainer, go to **Stacks → homelab**.
+2. Click **Update the stack** and turn on **Re-pull image and redeploy**.
+3. Reload the dashboard. The version at the bottom should show the new number.
+
+The dashboard checks GitHub every 6 hours. **Check for updates** at the bottom of the page checks right away. With `NTFY_URL` set, you also get a quiet phone notification when an update appears.
+
+## Making a new version
+
+1. Change the code.
+2. Raise the number in [`VERSION`](VERSION) (`1.0.0` → `1.0.1` for a fix, `1.1.0` for a feature) and add a line to [`CHANGELOG.md`](CHANGELOG.md).
+3. Push to `main`.
+4. Wait for the green check in the **Actions** tab (about 2 minutes). Then update from Portainer as above.
+
+Every push to `main` rebuilds `:latest`. The update banner only appears when `VERSION` goes up, so small changes without a version bump install the next time you update anyway.
+
+## One-time GitHub setting
+
+After the first build, open the repo's **Packages** → `homelab-dashboard` → **Package settings** and set **Change visibility → Public**. That lets Portainer pull the image without a login. The image contains only this code, never your setup.
+
+## Setup tips
+
+- **IP (if different)** on an app is only for apps with their own address (a VM, for example). Leave it blank otherwise.
+- **Types:** `https` and `http` load the page, `ping` is for devices with no web page (thermostat, camera), `tcp port` tests a non-web port.
+- **VLANs:** the box running this needs a pfSense rule allowing it to reach your other VLAN subnets, or things there show as down.
+- Saving Setup only works from inside the home network, never through a Cloudflare tunnel.
+
+## Settings (environment variables)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | 8088 | Port for the page (the Orange Pi uses 8090) |
+| `INTERVAL` | 60 | Seconds between checks |
+| `FAILS` | 2 | Failed checks in a row before an alert |
+| `TIMEOUT` | 5 | Seconds to wait for each check |
+| `NTFY_URL`, `NTFY_TOKEN` | – | Phone alerts |
+| `HC_URL` | – | healthchecks.io watchdog |
+| `DASH_URL` | – | Link opened when you tap an alert |
+| `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
+| `ALLOW_REMOTE_SETUP` | – | Set to `1` to allow saving Setup through a tunnel (not recommended) |
