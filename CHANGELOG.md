@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+- Hardware stats for every server: **Stats agent** (same image, `MODE=agent`) for other Linux boxes like a spare PC or Unraid, and **SNMP** for pfSense (built-in service, no packages)
+- PC temperature sensors (Intel coretemp, AMD k10temp) alongside ARM thermal zones
+- Calmer page: refreshes change only the numbers and dots that changed, with no full rebuild, flicker or lost hover; "Checking…" no longer flashes on background checks
+- Update check uses GitHub's API, so **Check for updates** sees a new release immediately
+
 ## 1.5.0
 - Hardware stats on box cards: CPU, RAM, hottest temperature, disk and uptime; for Proxmox also VMs and containers running
 - Pick per box in Setup: **This box** (where the dashboard runs, read directly) or **Proxmox API** (read-only token in `PROXMOX_TOKEN`)

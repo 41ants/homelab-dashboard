@@ -260,9 +260,29 @@ const H=location.hostname;
 const HOME=location.protocol==='file:'||/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)|\.(local|lan|home|internal|home\.arpa|ts\.net)$/.test(H)||!H.includes('.');
 let LAN=HOME,data=structuredClone(DEF),src='built-in defaults',stat={},last=null,busy=false,via='browser',server=false,draft=null,rev=null,draftRev=null,changedElsewhere=false;
 
+/* ---------- calm updates: change only what changed, in place ---------- */
+function morph(a,b){
+  if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName){a.replaceWith(b.cloneNode(true));return}
+  if(a.nodeType===3||a.nodeType===8){if(a.nodeValue!==b.nodeValue)a.nodeValue=b.nodeValue;return}
+  for(const at of [...a.attributes])if(!b.hasAttribute(at.name))a.removeAttribute(at.name);
+  for(const at of b.attributes)if(a.getAttribute(at.name)!==at.value)a.setAttribute(at.name,at.value);
+  const ak=[...a.childNodes],bk=[...b.childNodes];
+  bk.forEach((n,i)=>{if(ak[i])morph(ak[i],n);else a.appendChild(n.cloneNode(true))});
+  for(let i=ak.length-1;i>=bk.length;i--)ak[i].remove();
+}
+function setHTML(el,html){
+  if(el._last===html)return;el._last=html;
+  if(!el.firstChild){el.innerHTML=html;return}
+  const t=el.namespaceURI==='http://www.w3.org/2000/svg'?document.createElementNS(el.namespaceURI,'g'):document.createElement(el.tagName);
+  t.innerHTML=html;
+  const ak=[...el.childNodes],bk=[...t.childNodes];     // morph the contents only, never the container itself
+  bk.forEach((n,i)=>{if(ak[i])morph(ak[i],n);else el.appendChild(n.cloneNode(true))});
+  for(let i=ak.length-1;i>=bk.length;i--)ak[i].remove();
+}
+
 /* ---------- dashboard ---------- */
 function nodes(){
-  $('nodes').innerHTML=data.machines.filter(m=>m.x!=null&&m.y!=null).map(m=>{
+  setHTML($('nodes'),data.machines.filter(m=>m.x!=null&&m.y!=null).map(m=>{
     const lead=m.name==='pfSense',s=stat[m.check||m.admin],y=Math.round(m.y*0.65);
     const fill=s===undefined?'var(--ln)':s.up?'var(--up)':'var(--red)';
     return `<a href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer"><g>
@@ -270,7 +290,7 @@ function nodes(){
       ${LAN?`<circle cx="${m.x-76}" cy="${y}" r="6" fill="${fill}"/>`:''}
       <text x="${m.x}" y="${y+(lead?6:-1)}" text-anchor="middle" font-weight="600" font-size="16" style="fill:${lead?'var(--bg)':'var(--ink)'}">${esc(m.name)}</text>
       ${lead?'':`<text x="${m.x}" y="${y+16}" text-anchor="middle" class="k">${esc(m.hw)}</text>`}
-    </g></a>`}).join('');
+    </g></a>`}).join(''));
 }
 function badge(u){
   if(!LAN)return '<span class="st">'+esc(host(u))+'</span>';
@@ -324,9 +344,9 @@ function render(){
   let shown=0;
   const groups=[];for(const m of data.machines){const k=(m.vlan||'').trim();let g=groups.find(g=>g.k===k);if(!g)groups.push(g={k,ms:[]});g.ms.push(m)}
   const named=groups.some(g=>g.k);
-  $('grid').innerHTML=groups.map(g=>{
+  setHTML($('grid'),groups.map(g=>{
     const cards=g.ms.map(card).join('');
-    return cards?(named?`<h2 class="vl">${esc(g.k||'Other')}</h2>`:'')+`<div class="grid">${cards}</div>`:''}).join('');
+    return cards?(named?`<h2 class="vl">${esc(g.k||'Other')}</h2>`:'')+`<div class="grid">${cards}</div>`:''}).join(''));
   function card(m){
     const mm=[m.name,m.role,m.hw,m.vlan].join(' ').toLowerCase().includes(q);
     const ss=(m.services||[]).filter(s=>mm||hit(s));
@@ -387,7 +407,7 @@ async function syncConfig(){
   }catch(e){return false}
 }
 async function checkAll(){
-  if(!LAN||busy)return;busy=true;$('when').textContent='Checking…';
+  if(!LAN||busy)return;busy=true;if(!last)$('when').textContent='Checking…';
   await syncConfig();speed();
   if(!(await fromMonitor())){
     if(!HOME){busy=false;$('when').textContent='Monitor is not reporting';$('headline').textContent='Monitor is not reporting';return}
@@ -474,7 +494,7 @@ function drawSetup(){
       <label>What it does${inp(`m${i}-role`,m.role,'e.g. Hypervisor','What it does')}</label>
       <label>Hardware or note${inp(`m${i}-hw`,m.hw,'e.g. Mini PC','Hardware or note')}</label>
       <label>Network / VLAN${inp(`m${i}-vlan`,m.vlan,'e.g. Servers (VLAN 20)','Network or VLAN')}</label>
-      <label>Hardware stats${sel(`m${i}-stats`,m.stats||'',[['','None'],['local','This box (dashboard runs here)'],['proxmox','Proxmox API']],'Hardware stats')}</label>
+      <label>Hardware stats${sel(`m${i}-stats`,m.stats||'',[['','None'],['local','This box (dashboard runs here)'],['agent','Stats agent on that box'],['proxmox','Proxmox API'],['snmp','SNMP (pfSense)']],'Hardware stats')}</label>
     </div>
     <div class="adr">
       <label>IP address${inp(`m${i}-ip`,m.ip,'192.168.1.10','IP address','decimal')}</label>
@@ -498,7 +518,7 @@ function drawSetup(){
   </section>`).join('')+`
   <button class="add" type="button" data-act="addBox" style="background:var(--bg)">+ Add box</button>
   <p class="hint">Boxes with the same Network / VLAN name are grouped together on the dashboard. Leave it blank everywhere for one list.</p>
-  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Drag ⋮⋮ to reorder apps and boxes. <b>Hardware stats</b>: pick <i>This box</i> for the machine the dashboard runs on, or <i>Proxmox API</i> for a Proxmox host (needs PROXMOX_TOKEN on the stack). Apps named qBittorrent show live transfer stats. Boxes you add appear in the panels; the map keeps the original five.</p>
+  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Drag ⋮⋮ to reorder apps and boxes. <b>Hardware stats</b>: <i>This box</i> for the machine the dashboard runs on; <i>Stats agent</i> for another Linux box running the small agent container (port 8089 on the box's IP); <i>Proxmox API</i> for a Proxmox host (needs PROXMOX_TOKEN); <i>SNMP</i> for pfSense (turn on Services → SNMP with the Host Resources module). Apps named qBittorrent show live transfer stats. Boxes you add appear in the panels; the map keeps the original five.</p>
   <details class="adv"><summary>Advanced: edit as JSON</summary>
     <p class="hint">For bulk changes. Apply copies this text into the form above; then Save.</p>
     <textarea id="cfg" spellcheck="false" aria-label="Layout as JSON">${esc(JSON.stringify(fromDraft(draft),null,2))}</textarea>

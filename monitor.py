@@ -381,11 +381,24 @@ def check_update(force=False):
             return
         if force and last and time.time() - last < 30:
             return  # someone just checked
-        url = E("UPDATE_URL") or f"https://raw.githubusercontent.com/{APP_REPO}/main/VERSION?t={int(time.time())}"
+        # GitHub's API isn't cached the way raw.githubusercontent.com is (up to 5 minutes), so a
+        # "Check for updates" click sees a new release right away. Fall back to the raw file.
+        urls = [E("UPDATE_URL")] if E("UPDATE_URL") else [
+            (f"https://api.github.com/repos/{APP_REPO}/contents/VERSION?ref=main", {"Accept": "application/vnd.github.raw"}),
+            (f"https://raw.githubusercontent.com/{APP_REPO}/main/VERSION?t={int(time.time())}", {})]
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "homelab-dashboard", "Cache-Control": "no-cache"})
-            with urllib.request.urlopen(req, timeout=10) as r:
-                latest = r.read(64).decode().strip()
+            latest, err = None, None
+            for item in urls:
+                url, extra = item if isinstance(item, tuple) else (item, {})
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "homelab-dashboard", "Cache-Control": "no-cache", **extra})
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        latest = r.read(64).decode().strip()
+                    break
+                except Exception as e:
+                    err = e
+            if latest is None:
+                raise err
             if not vtuple(latest):
                 raise ValueError(f"unexpected VERSION contents: {latest!r}")
             UPD.update(latest=latest, error=None)
@@ -447,8 +460,8 @@ def speed_settings():
             "server": sid if sid.isdigit() else "", "runner": runner}
 
 
-RUNNER_KEY = E("SPEEDTEST_RUNNER_TOKEN", "")   # dashboard side: token for the remote runner
-RUNNER_TOKEN = E("RUNNER_TOKEN", "")           # runner side: token callers must send
+RUNNER_KEY = E("SPEEDTEST_RUNNER_TOKEN") or E("AGENT_TOKEN", "")   # dashboard side: token for runners/agents
+RUNNER_TOKEN = E("RUNNER_TOKEN") or E("AGENT_TOKEN", "")           # runner/agent side: token callers must send
 
 
 def runner_call(base, path, body=None, timeout=300):
@@ -469,7 +482,7 @@ def runner_call(base, path, body=None, timeout=300):
             pass
         raise RuntimeError(f"runner said {e.code}: {msg}")
     except urllib.error.URLError as e:
-        raise RuntimeError(f"can't reach the speed test runner at {base} ({e.reason})")
+        raise RuntimeError(f"can't reach {base} ({e.reason})")
 SPEED = {"running": False, "error": None, "started": None}
 SPEED_LOCK = threading.Lock()
 
@@ -774,6 +787,8 @@ HW_TEMP_ALERT = float(E("HW_TEMP_ALERT") or 80)
 HW_DISK_ALERT = float(E("HW_DISK_ALERT") or 90)
 HW_MEM_ALERT = float(E("HW_MEM_ALERT") or 95)
 HW = {}                 # machine admin URL -> stats
+HW_DISK_PATH = E("HW_DISK_PATH") or (("/hostfs" if os.path.isdir("/hostfs") else "/") if E("MODE") in ("agent", "speedtest-runner")
+                                     else os.path.dirname(os.path.abspath(CONFIG)))
 HW_ALERTS = set()       # (admin, what) currently alerting
 _CPU_PREV = None
 _PVE_NODE = {}
@@ -793,14 +808,30 @@ def local_stats():
         cpu = round(100 * (1 - (idle - _CPU_PREV[0]) / (total - _CPU_PREV[1])), 1)
     _CPU_PREV = (idle, total)
     mem = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in read("/proc/meminfo").splitlines() if l.split(":")[0] in ("MemTotal", "MemAvailable")}
-    temps = []
-    for z in sorted(__import__("glob").glob("/sys/class/thermal/thermal_zone*")):
+    glob = __import__("glob").glob
+    temps = []   # (sensor name, °C, is a CPU sensor)
+    for z in sorted(glob("/sys/class/thermal/thermal_zone*")):
         try:
-            temps.append((read(z + "/type").strip(), int(read(z + "/temp")) / 1000))
+            t = read(z + "/type").strip()
+            temps.append((t, int(read(z + "/temp")) / 1000, "cpu" in t or "core" in t or "soc" in t or "pkg" in t))
         except (OSError, ValueError):
             pass
-    hot = max(temps, key=lambda t: t[1]) if temps else None
-    fs = os.statvfs(os.path.dirname(os.path.abspath(CONFIG)))
+    for h in sorted(glob("/sys/class/hwmon/hwmon*")):
+        try:
+            name = read(h + "/name").strip()
+        except OSError:
+            continue
+        for ti in sorted(glob(h + "/temp*_input")):
+            try:
+                label = read(ti.replace("_input", "_label")).strip() if os.path.exists(ti.replace("_input", "_label")) else ""
+                v = int(read(ti)) / 1000
+            except (OSError, ValueError):
+                continue
+            if 0 < v < 150:
+                temps.append((f"{name} {label}".strip(), v, name in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz")))
+    cpu_t = [t for t in temps if t[2]]
+    hot = max(cpu_t or temps, key=lambda t: t[1]) if temps else None
+    fs = os.statvfs(HW_DISK_PATH)
     return {"cpu": cpu, "cores": os.cpu_count(), "load": float(read("/proc/loadavg").split()[0]),
             "memUsed": mem["MemTotal"] - mem.get("MemAvailable", 0), "memTotal": mem["MemTotal"],
             "temp": round(hot[1], 1) if hot else None, "tempSensor": hot[0] if hot else None,
@@ -849,6 +880,148 @@ def proxmox_stats(m):
             "guestsRunning": sum(g.get("status") == "running" for g in guests), "guestsTotal": len(guests), "node": node}
 
 
+def box_host(m):
+    return urllib.parse.urlsplit(m.get("admin") or "").hostname or ""
+
+
+def agent_stats(m):
+    base = (m.get("agent") or f"{box_host(m)}:8089").rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        base = "http://" + base
+    return runner_call(base, "/api/agent/stats", timeout=TIMEOUT + 5)
+
+
+# ---- SNMP v2c (just enough to read HOST-RESOURCES-MIB from pfSense's built-in SNMP service) ----
+SNMP_COMMUNITY = E("SNMP_COMMUNITY", "public")
+SNMP_PORT = int(E("SNMP_PORT") or 161)
+
+
+def _ber_len(n):
+    if n < 128:
+        return bytes([n])
+    b = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(b)]) + b
+
+
+def _tlv(tag, val):
+    return bytes([tag]) + _ber_len(len(val)) + val
+
+
+def _ber_int(v):
+    return _tlv(0x02, v.to_bytes(max(1, (v.bit_length() + 8) // 8), "big", signed=True))
+
+
+def _ber_oid(oid):
+    p = [int(x) for x in oid.strip(".").split(".")]
+    out = bytes([40 * p[0] + p[1]])
+    for n in p[2:]:
+        chunk = [n & 0x7F]
+        n >>= 7
+        while n:
+            chunk.insert(0, 0x80 | (n & 0x7F))
+            n >>= 7
+        out += bytes(chunk)
+    return _tlv(0x06, out)
+
+
+def _ber_read(buf, i):
+    tag, i = buf[i], i + 1
+    n = buf[i]; i += 1
+    if n & 0x80:
+        k = n & 0x7F
+        n = int.from_bytes(buf[i:i + k], "big"); i += k
+    return tag, buf[i:i + n], i + n
+
+
+def _ber_items(buf):
+    i, out = 0, []
+    while i < len(buf):
+        tag, val, i = _ber_read(buf, i)
+        out.append((tag, val))
+    return out
+
+
+def _oid_str(b):
+    p = [b[0] // 40, b[0] % 40]
+    n = 0
+    for x in b[1:]:
+        n = (n << 7) | (x & 0x7F)
+        if not x & 0x80:
+            p.append(n); n = 0
+    return ".".join(map(str, p))
+
+
+def _snmp_value(tag, val):
+    if tag == 0x02:
+        return int.from_bytes(val, "big", signed=True)
+    if tag in (0x41, 0x42, 0x43, 0x46):
+        return int.from_bytes(val, "big")
+    if tag == 0x04:
+        return val.decode(errors="replace")
+    if tag == 0x06:
+        return _oid_str(val)
+    return None   # NULL, noSuchObject, endOfMibView…
+
+
+def snmp_request(host, oid, getnext=False):
+    rid = int.from_bytes(os.urandom(3), "big")
+    vb = _tlv(0x30, _tlv(0x30, _ber_oid(oid) + b"\x05\x00"))
+    pdu = _tlv(0xA1 if getnext else 0xA0, _ber_int(rid) + _ber_int(0) + _ber_int(0) + vb)
+    msg = _tlv(0x30, _ber_int(1) + _tlv(0x04, SNMP_COMMUNITY.encode()) + pdu)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+        sk.settimeout(min(TIMEOUT, 3))
+        for _ in range(2):
+            sk.sendto(msg, (host, SNMP_PORT))
+            try:
+                data = sk.recv(65535)
+            except socket.timeout:
+                continue
+            (_, top), = _ber_items(data)[:1]
+            parts = _ber_items(top)                     # version, community, PDU
+            fields = _ber_items(parts[2][1])            # request-id, error-status, error-index, varbinds
+            if fields[1][1] and int.from_bytes(fields[1][1], "big"):
+                return None, None
+            (_, vbind), = _ber_items(fields[3][1])[:1]
+            (otag, oval), (vtag, vval) = _ber_items(vbind)[:2]
+            if vtag in (0x80, 0x81, 0x82):
+                return None, None
+            return _oid_str(oval), _snmp_value(vtag, vval)
+    raise RuntimeError(f"no SNMP answer from {host}: in pfSense, Services > SNMP: enable it, set the read community "
+                       f"(SNMP_COMMUNITY on the stack, default 'public'), and tick the Host Resources module")
+
+
+def snmp_walk(host, prefix, limit=400):
+    out, oid = {}, prefix
+    for _ in range(limit):
+        o, v = snmp_request(host, oid, getnext=True)
+        if not o or not o.startswith(prefix + "."):
+            break
+        out[o[len(prefix) + 1:]] = v
+        oid = o
+    return out
+
+
+def snmp_stats(m):
+    host = box_host(m)
+    loads = [v for v in snmp_walk(host, "1.3.6.1.2.1.25.3.3.1.2").values() if isinstance(v, int)]
+    st_tab = snmp_walk(host, "1.3.6.1.2.1.25.2.3.1")
+    rows = {}
+    for k, v in st_tab.items():
+        col, _, idx = k.partition(".")
+        rows.setdefault(idx, {})[col] = v
+    mem = next((r for r in rows.values() if r.get("2") == "1.3.6.1.2.1.25.2.1.2"), None)       # hrStorageRam
+    root = next((r for r in rows.values() if r.get("3") == "/"), None)
+    up = snmp_request(host, "1.3.6.1.2.1.25.1.1.0")[1] or snmp_request(host, "1.3.6.1.2.1.1.3.0")[1]
+    if not loads and not rows:
+        raise RuntimeError("SNMP answered but without Host Resources data: in pfSense, Services > SNMP, tick the "
+                           "Host Resources module and save")
+    size = lambda r, c: r[c] * r.get("4", 1) if r and isinstance(r.get(c), int) else None
+    return {"cpu": round(sum(loads) / len(loads), 1) if loads else None, "cores": len(loads) or None,
+            "memUsed": size(mem, "6"), "memTotal": size(mem, "5"),
+            "diskUsed": size(root, "6"), "diskTotal": size(root, "5"),
+            "uptime": int(up / 100) if isinstance(up, int) else None}
+
+
 def hw_check_alerts(m, st):
     pct = lambda a, b: 100 * a / b if a is not None and b else None
     checks = {"temp": (st.get("temp"), HW_TEMP_ALERT, "°C", f"Temperature {st.get('temp')}°C"),
@@ -874,15 +1047,16 @@ def hw_loop():
                 machines = json.load(f).get("machines", [])
         except Exception:
             machines = []
-        wanted = {m.get("admin"): m for m in machines if m.get("stats") in ("local", "proxmox") and m.get("admin")}
+        wanted = {m.get("admin"): m for m in machines if m.get("stats") in ("local", "proxmox", "agent", "snmp") and m.get("admin")}
         for k in list(HW):
             if k not in wanted:
                 HW.pop(k, None)
         for admin, m in wanted.items():
-            if m["stats"] == "proxmox" and tick % 2:
-                continue  # Proxmox every 30 s, this box every 15 s
+            if m["stats"] in ("proxmox", "snmp") and tick % 2:
+                continue  # remote APIs every 30 s; this box and agents every 15 s
             try:
-                st = local_stats() if m["stats"] == "local" else proxmox_stats(m)
+                st = {"local": local_stats, "proxmox": proxmox_stats, "agent": agent_stats, "snmp": snmp_stats}[m["stats"]](
+                    *(() if m["stats"] == "local" else (m,)))
                 st.update(kind=m["stats"], at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
                 if st.get("cpu") is None and admin in HW:
                     st["cpu"] = HW[admin].get("cpu")
@@ -920,16 +1094,23 @@ class RunnerHandler(http.server.BaseHTTPRequestHandler):
             self.reply(403, {"error": "only callers inside the home network may use this runner"})
             return False
         if RUNNER_TOKEN and self.headers.get("Authorization", "") != f"Bearer {RUNNER_TOKEN}":
-            self.reply(401, {"error": "wrong or missing token: set SPEEDTEST_RUNNER_TOKEN on the dashboard "
-                                      "to the same value as RUNNER_TOKEN here"})
+            self.reply(401, {"error": "wrong or missing token: the dashboard's SPEEDTEST_RUNNER_TOKEN (or AGENT_TOKEN) "
+                                      "must match RUNNER_TOKEN (or AGENT_TOKEN) here"})
             return False
         return True
 
     def do_GET(self):
         p = self.path.split("?")[0]
         if p in ("/api/version", "/api/runner/health", "/"):
-            return self.reply(200, {"mode": "speedtest-runner", "current": APP_VERSION, "busy": RUN_LOCK.locked(),
+            return self.reply(200, {"mode": E("MODE"), "current": APP_VERSION, "busy": RUN_LOCK.locked(),
                                     "tokenRequired": bool(RUNNER_TOKEN)})
+        if p == "/api/agent/stats":
+            if not self.allowed():
+                return
+            try:
+                return self.reply(200, local_stats())
+            except Exception as e:
+                return self.reply(500, {"error": f"agent couldn't read stats: {e}"[:200]})
         if p == "/api/runner/servers":
             if not self.allowed():
                 return
@@ -967,7 +1148,7 @@ class RunnerHandler(http.server.BaseHTTPRequestHandler):
 def serve_runner():
     srv = http.server.ThreadingHTTPServer(("", PORT), RunnerHandler)
     srv.daemon_threads = True
-    log(f"speed test runner on port {PORT}" + (" (token required)" if RUNNER_TOKEN else " (no token set)"))
+    log(f"{E('MODE')} listening on port {PORT}" + (" (token required)" if RUNNER_TOKEN else " (no token set)"))
     srv.serve_forever()
 
 
@@ -978,8 +1159,8 @@ def serve():
     srv.serve_forever()
 
 
-if __name__ == "__main__" and E("MODE", "") == "speedtest-runner":
-    log(f"homelab-dashboard {APP_VERSION} in speed test runner mode")
+if __name__ == "__main__" and E("MODE", "") in ("speedtest-runner", "agent"):
+    log(f"homelab-dashboard {APP_VERSION} in {E('MODE')} mode (speed tests + hardware stats; disk = {HW_DISK_PATH})")
     os.makedirs(os.path.dirname(SPEED_BIN), exist_ok=True)
     serve_runner()
 elif __name__ == "__main__":

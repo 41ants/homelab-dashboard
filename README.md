@@ -82,6 +82,26 @@ Each box can show a line like **CPU 3% · RAM 3.1 / 15.6 GB · 40°C · Disk 4% 
   2. Go to **Datacenter → Permissions → Add → API Token Permission**. Set path `/`, token `root@pam!dashboard`, role **PVEAuditor** (read-only).
   3. On the dashboard's stack, add `PROXMOX_TOKEN` = `root@pam!dashboard=<the secret>` and update the stack.
 
+- **Stats agent**: any other Linux box with Docker (a spare PC, Unraid…). Run the small agent container on it; the dashboard reads it at the box's IP on port 8089:
+
+  ```yaml
+  services:
+    homelab-agent:
+      image: ghcr.io/41ants/homelab-dashboard:latest
+      container_name: homelab-agent
+      network_mode: host
+      volumes:
+        - /:/hostfs:ro            # disk usage of the box (on Unraid use /mnt/user:/hostfs:ro for the array)
+      environment:
+        MODE: agent
+        PORT: "8089"
+        AGENT_TOKEN: "same-long-random-string-as-the-dashboard"
+      restart: unless-stopped
+  ```
+
+  Set the same string as `AGENT_TOKEN` (or the existing `SPEEDTEST_RUNNER_TOKEN`) on the dashboard's stack. The agent can also be the speed test runner.
+- **SNMP (pfSense)**: in pfSense go to **Services → SNMP**. Enable it, set a **Read Community String** (put the same value in `SNMP_COMMUNITY` on the dashboard's stack; the default is `public`), under **Modules** tick **Host Resources**, bind it to the LAN interface, and save. Shows CPU, memory, disk and uptime. pfSense's SNMP doesn't report temperature.
+
 Reading these takes a fraction of a millisecond every 15–30 seconds. Values past a limit turn red and send a phone alert (with `NTFY_URL` set).
 
 ## qBittorrent stats
@@ -115,6 +135,8 @@ If stats can't be read, the row says so, and hovering shows why.
 | `SPEEDTEST_ALERT_BELOW` | – | Phone alert when download is below this many Mbit/s (for example `500`) |
 | `SPEEDTEST` | 1 | Set to `0` to turn the speed test off |
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | – | qBittorrent Web UI login, if you don't use the subnet bypass |
+| `AGENT_TOKEN` | – | Shared token for stats agents and speed test runners (dashboard and agent side) |
+| `SNMP_COMMUNITY` | public | pfSense SNMP read community |
 | `PROXMOX_TOKEN` | – | Read-only Proxmox API token, `USER@REALM!TOKENID=SECRET` |
 | `HW_TEMP_ALERT`, `HW_DISK_ALERT`, `HW_MEM_ALERT` | 80, 90, 95 | Hardware alert limits (°C, % full, % used) |
 | `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
