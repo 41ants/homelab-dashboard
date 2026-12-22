@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+- More space between the network map and the cards.
+- Cards in a row line up: the Admin panels sit level even when one box's stats wrap to two lines.
+- Shorter stats line (RAM 13.6/15.5 GB, VMs 4/5) so it fits on one line more often.
+
 ## 1.6.1
 - pfSense SNMP: RAM and disk now show. FreeBSD names its root filesystem `/, type: zfs, …`, and the reader now understands that, with the UCD module as a fallback
 

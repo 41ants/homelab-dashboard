@@ -87,7 +87,7 @@ h1{font-size:clamp(22px,2.8vw,30px)}
 </header>
 
 <style>
-.map{background:var(--pn);padding:10px 0 12px}
+.map{background:var(--pn);padding:10px 0 22px;margin-bottom:18px}
 .map svg{display:block;width:100%;height:auto;max-height:34vh}
 .map .spd{cursor:pointer}
 .map .spd text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}
@@ -127,6 +127,7 @@ main{padding:24px 0 48px}
 .vl{font-size:28px;margin:0 0 14px;display:flex;gap:10px;align-items:center}
 .vl::before{content:"";width:14px;height:14px;background:var(--red)}
 .box{border-top:3px solid var(--ink);padding-top:14px}
+@supports(grid-template-rows:subgrid){.grid{row-gap:0}.box{display:grid;grid-row:span 5;grid-template-rows:subgrid;row-gap:0;align-content:start}.box>ul.s{margin-bottom:24px;align-self:start}.box>.adm{align-self:start}.hws:empty{margin:0;min-height:0}}
 .box.bad{border-top-color:var(--red)}
 .box h2{font-size:24px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .role{font:500 13px Inter,sans-serif;color:var(--sl)}
@@ -143,7 +144,7 @@ ul.s a.it:hover{background:var(--pn)}
 .ws b{color:var(--ink);font-weight:600}
 .ws.live b{color:var(--sl)}
 .ws.err{color:var(--red)}
-.hws{margin:-6px 0 12px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:2px 12px}
+.hws{margin:-6px 0 12px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:2px 10px;min-height:1.4em}
 .hws b{color:var(--ink);font-weight:600}
 .hws .hot,.hws .hot b{color:var(--red)}
 .hws.err{color:var(--red)}
@@ -316,17 +317,17 @@ let hw={stats:{},limits:{temp:80,disk:90,mem:95}};
 const gb=b=>(b/1073741824).toFixed(b>=1073741824*100?0:1);
 const upt=s=>s>=172800?Math.floor(s/86400)+' d':s>=7200?Math.floor(s/3600)+' h':Math.max(1,Math.floor(s/60))+' min';
 function hwLine(m){
-  const h=hw.stats[m.admin];if(!h)return'';
+  const h=hw.stats[m.admin];if(!h)return'<p class="hws"></p>';
   if(h.error)return `<p class="hws err" title="${esc(h.error)}">Hardware stats unavailable · hover for why</p>`;
   const L=hw.limits,pc=(a,b)=>a!=null&&b?Math.round(100*a/b):null,parts=[];
   const item=(label,val,hot,title)=>parts.push(`<span class="${hot?'hot':''}"${title?` title="${esc(title)}"`:''}>${label} <b>${val}</b></span>`);
   if(h.cpu!=null)item('CPU',Math.round(h.cpu)+'%',false,h.load!=null?`Load ${h.load}${h.cores?' on '+h.cores+' cores':''}`:'');
-  const mp=pc(h.memUsed,h.memTotal);if(mp!=null)item('RAM',`${gb(h.memUsed)} / ${gb(h.memTotal)} GB`,mp>=L.mem,mp+'% used');
+  const mp=pc(h.memUsed,h.memTotal);if(mp!=null)item('RAM',`${gb(h.memUsed)}/${gb(h.memTotal)} GB`,mp>=L.mem,mp+'% used');
   if(h.temp!=null)item('',Math.round(h.temp)+'°C',h.temp>=L.temp,h.tempSensor?'Hottest sensor: '+h.tempSensor:'');
   const dp=pc(h.diskUsed,h.diskTotal);if(dp!=null)item('Disk',dp+'%',dp>=L.disk,`${gb(h.diskUsed)} of ${gb(h.diskTotal)} GB`);
-  if(h.guestsTotal)item('Guests',`${h.guestsRunning}/${h.guestsTotal}`,false,'VMs and containers running');
+  if(h.guestsTotal)item('VMs',`${h.guestsRunning}/${h.guestsTotal}`,false,'VMs and containers running');
   if(h.uptime)item('Up',upt(h.uptime));
-  return parts.length?`<p class="hws"${h.note?` title="${esc(h.note)}"`:''}>${parts.join('')}</p>`:'';
+  return parts.length?`<p class="hws"${h.note?` title="${esc(h.note)}"`:''}>${parts.join('')}</p>`:'<p class="hws"></p>';
 }
 async function loadHw(){
   if(!server)return;
