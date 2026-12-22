@@ -383,7 +383,7 @@ function fromDraft(dr){
     delete mach.keep;delete mach.apps;
     return mach})};
   if(dr.speedtest){const st=dr.speedtest;
-    out.speedtest={everyHours:Number(st.everyHours)||0,alertBelow:Number(String(st.alertBelow).trim()||0)||0,serverId:String(st.serverId||'')}}
+    out.speedtest={everyHours:Number(st.everyHours)||0,alertBelow:Number(String(st.alertBelow).trim()||0)||0,serverId:String(st.serverId||''),runner:String(st.runner||'').trim()}}
   return out;
 }
 function problems(dr){
@@ -400,6 +400,8 @@ function problems(dr){
     })});
   const al=String(dr.speedtest?.alertBelow??'').trim();
   if(al&&!(/^\d+(\.\d+)?$/.test(al)))bad.push(['st-alert','Speed alert: enter a number of Mbit/s, or leave it blank for no alert.']);
+  const rn=String(dr.speedtest?.runner??'').trim();
+  if(rn&&!/^(https?:\/\/)?[\w.-]+(:\d{1,5})?\/?$/.test(rn))bad.push(['st-runner','Run tests on: enter an address like 192.168.1.20:8089, or leave it blank to test from this box.']);
   return bad;
 }
 
@@ -467,8 +469,9 @@ function speedSection(){
       <label>How often${sel('st-every',ev,opts,'How often to test')}</label>
       <label>Alert when download is below${inp('st-alert',st.alertBelow||'','Mbit/s, blank = off','Alert when download is below, in Mbit/s','decimal')}</label>
       <label>Test server${sel('st-server',st.serverId||'',so,'Test server')}</label>
+      <label>Run tests on${inp('st-runner',st.runner||'','this box (blank)','Run tests on another box: address of its speed test runner')}</label>
     </div>
-    <p class="hint">${loading?'Loading nearby test servers… ':''}${st.alertBelow&&spd&&!spd.alertsOn?'<b>Alerts need NTFY_URL</b> set on the stack to reach your phone. ':''}Picking one server keeps results comparable from test to test; Automatic uses the closest each time. Results are kept for the last 1,000 tests.</p>
+    <p class="hint">${loading?'Loading nearby test servers… ':''}${st.alertBelow&&spd&&!spd.alertsOn?'<b>Alerts need NTFY_URL</b> set on the stack to reach your phone. ':''}Picking one server keeps results comparable from test to test; Automatic uses the closest each time. <b>Run tests on</b>: leave blank to test from this box, or enter a speed test runner's address (e.g. <code>192.168.1.20:8089</code>) to test from a faster machine; results still show and save here.${st.runner&&spd&&!spd.runnerToken?' <b>No runner token set</b>: if the runner requires one, add SPEEDTEST_RUNNER_TOKEN to this stack.':''} History keeps the last 1,000 tests.</p>
   </section>`;
 }
 async function loadServers(){
@@ -479,7 +482,7 @@ async function loadServers(){
 function msg(t,bad){$('smsg').textContent=t;$('smsg').className=bad?'bad':''}
 async function openSetup(keep){
   if(!keep){await syncConfig();await speed();draft=toDraft(structuredClone(data));draftRev=rev;changedElsewhere=false;
-    if(server)draft.speedtest={everyHours:draft.speedtest?.everyHours??spd?.everyHours??6,alertBelow:draft.speedtest?.alertBelow??(spd?.alertBelow||''),serverId:draft.speedtest?.serverId??(spd?.serverId||'')};
+    if(server)draft.speedtest={everyHours:draft.speedtest?.everyHours??spd?.everyHours??6,alertBelow:draft.speedtest?.alertBelow??(spd?.alertBelow||''),serverId:draft.speedtest?.serverId??(spd?.serverId||''),runner:draft.speedtest?.runner??(spd?.runner||'')};
     loadServers()}
   msg(server?'Saving updates every device and the monitor.':LAN?'This copy can’t write to the server, so Save keeps changes in this browser.':'Preview: Save keeps changes in this browser.');
   drawSetup();
@@ -502,7 +505,7 @@ async function saveSetup(){
   }
   if(where==='browser'){try{localStorage.setItem(KEY,JSON.stringify(out))}catch(e){}src='edits saved in this browser'}
   $('sSave').disabled=false;
-  data=out;draft=null;stat={};last=null;$('setup').close();modeLine();render();
+  data=out;draft=null;stat={};last=null;stServers=null;$('setup').close();modeLine();render();speed();
   setTimeout(checkAll,where==='server'?2500:0);
 }
 
@@ -512,6 +515,7 @@ $('sbody').addEventListener('input',e=>{
   if(id==='st-every'){draft.speedtest.everyHours=Number(e.target.value);return}
   if(id==='st-alert'){draft.speedtest.alertBelow=e.target.value;e.target.classList.remove('err');return}
   if(id==='st-server'){draft.speedtest.serverId=e.target.value;return}
+  if(id==='st-runner'){draft.speedtest.runner=e.target.value;e.target.classList.remove('err');stServers=null;return}
   let m=/^m(\d+)-(\w+)$/.exec(id);
   if(m){draft.machines[+m[1]][m[2]]=e.target.value;if(m[2]==='name')e.target.closest('.mc').querySelector('h3').textContent=e.target.value||'New box';
     if(m[2]==='ip')draft.machines[+m[1]].apps.forEach((a,j)=>{const h=$(`a${m[1]}-${j}-host`);if(h)h.placeholder=e.target.value?'same: '+e.target.value:'same as box'});
@@ -560,7 +564,7 @@ function drawSpeed(){
   else if(spd.error)t='Speed test failed · click to retry';
   else t='No speed test yet · click to run one';
   $('spd').removeAttribute('hidden');$('spdText').textContent=t;$('spdM').textContent=t;$('spdM').hidden=false;
-  const tip=l&&!spd.running?`${l.server||''}${l.isp?' · '+l.isp:''}\nTested ${new Date(l.time).toLocaleString()}${spd.everyHours>0?`\nTests every ${spd.everyHours} h`:''}\nClick to test now`:
+  const tip=l&&!spd.running?`${l.server||''}${l.isp?' · '+l.isp:''}\nTested ${new Date(l.time).toLocaleString()}${l.from&&l.from!=='local'?' from '+l.from:''}${spd.everyHours>0?`\nTests every ${spd.everyHours} h`:''}\nClick to test now`:
     spd.error&&!spd.running?'Last test failed: '+spd.error:'Click to run a speed test';
   $('spdTip').textContent=tip;
   $('spd').classList.toggle('slow',!!(spd.error&&!spd.running));

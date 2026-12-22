@@ -47,6 +47,31 @@ After the first build, open the repo's **Packages** → `homelab-dashboard` → 
 
 The dashboard runs Ookla's Speedtest CLI from the box it's on, every 6 hours and whenever you click the speed line above the Internet globe. The first test downloads Ookla's tool (about 1 MB) into the data folder, and by running it you accept Ookla's license for personal use. Results are kept in `speedtests.json` next to `config.json`. Change how often it tests, the slow-download alert and the test server under **Setup → Internet speed test**. Settings made there override the environment variables below. **Download CSV** (in Setup, or at the bottom of the page) exports the full history. The test measures that box's own connection, so a 1 Gb port caps results near 940 Mbit/s.
 
+### Running the speed test on a faster box
+
+If the dashboard's box has a slow network port or CPU, run the speed test on another machine and keep the dashboard where it is:
+
+1. On the faster box, add a stack in its Portainer:
+
+   ```yaml
+   services:
+     speedtest-runner:
+       image: ghcr.io/41ants/homelab-dashboard:latest
+       container_name: speedtest-runner
+       ports:
+         - "8089:8089"
+       environment:
+         MODE: speedtest-runner
+         PORT: "8089"
+         RUNNER_TOKEN: "pick-a-long-random-string"
+       restart: unless-stopped
+   ```
+
+2. On the dashboard's stack, add the environment variable `SPEEDTEST_RUNNER_TOKEN` with the same string and update the stack.
+3. In **Setup → Internet speed test → Run tests on**, enter the runner's address (e.g. `192.168.1.20:8089`) and Save.
+
+Tests (scheduled and clicked) now run on that box. Results, history and the CSV stay on the dashboard. Update the runner the same way as the dashboard (re-pull the image).
+
 ## Setup tips
 
 - **IP (if different)** on an app is only for apps with their own address (a VM, for example). Leave it blank otherwise.

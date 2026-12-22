@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+- Speed test runner: run the same image with `MODE=speedtest-runner` on a faster box; set **Setup → Internet speed test → Run tests on** to its address. The dashboard stays where it is and keeps the history.
+- Runner is token-protected (`RUNNER_TOKEN` on the runner, `SPEEDTEST_RUNNER_TOKEN` on the dashboard) and only answers callers inside the home network
+- CSV export gains a `tested_from` column; the speed line's tooltip shows where the test ran
+
 ## 1.2.0
 - Speed test settings in Setup: how often, slow-download alert, and test server (pick from nearby Ookla servers or Automatic)
 - Download speed test history as CSV (Setup and the page footer), with local date, download, upload, ping, jitter, packet loss, server, ISP and result link
