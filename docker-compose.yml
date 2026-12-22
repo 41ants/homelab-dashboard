@@ -19,5 +19,6 @@ services:
       DASH_URL: ${DASH_URL:-}        # link opened when you tap an alert (optional)
       SPEEDTEST_EVERY_HOURS: "6"     # 0 = only when you click
       SPEEDTEST_ALERT_BELOW: ${SPEEDTEST_ALERT_BELOW:-}  # Mbit/s, optional
+      PROXMOX_TOKEN: ${PROXMOX_TOKEN:-}   # read-only Proxmox API token (optional)
       TZ: America/New_York
     restart: unless-stopped

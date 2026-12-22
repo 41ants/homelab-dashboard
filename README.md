@@ -72,6 +72,18 @@ If the dashboard's box has a slow network port or CPU, run the speed test on ano
 
 Tests (scheduled and clicked) now run on that box. Results, history and the CSV stay on the dashboard. Update the runner the same way as the dashboard (re-pull the image).
 
+## Hardware stats
+
+Each box can show a line like **CPU 3% · RAM 3.1 / 15.6 GB · 40°C · Disk 4% · Up 3 d** under its name. In Setup, set **Hardware stats** per box:
+
+- **This box**: the machine the dashboard runs on. It reads its own CPU, memory, temperature sensors and disk directly. Nothing to set up.
+- **Proxmox API**: a Proxmox host. Shows CPU, memory, root disk, uptime and how many VMs and containers are running (Proxmox doesn't share temperatures through its API). It needs a read-only API token:
+  1. In Proxmox, go to **Datacenter → Permissions → API Tokens → Add**. Pick user `root@pam`, set Token ID `dashboard`, and leave **Privilege Separation** ticked. Copy the secret it shows (shown only once).
+  2. Go to **Datacenter → Permissions → Add → API Token Permission**. Set path `/`, token `root@pam!dashboard`, role **PVEAuditor** (read-only).
+  3. On the dashboard's stack, add `PROXMOX_TOKEN` = `root@pam!dashboard=<the secret>` and update the stack.
+
+Reading these takes a fraction of a millisecond every 15–30 seconds. Values past a limit turn red and send a phone alert (with `NTFY_URL` set).
+
 ## qBittorrent stats
 
 Any app named qBittorrent (or with `"widget": "qbittorrent"` in the JSON) shows live download and upload speed and torrent counts under its name, refreshed every 10 seconds. The dashboard needs to read qBittorrent's Web UI API. Pick one of:
@@ -103,5 +115,7 @@ If stats can't be read, the row says so, and hovering shows why.
 | `SPEEDTEST_ALERT_BELOW` | – | Phone alert when download is below this many Mbit/s (for example `500`) |
 | `SPEEDTEST` | 1 | Set to `0` to turn the speed test off |
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | – | qBittorrent Web UI login, if you don't use the subnet bypass |
+| `PROXMOX_TOKEN` | – | Read-only Proxmox API token, `USER@REALM!TOKENID=SECRET` |
+| `HW_TEMP_ALERT`, `HW_DISK_ALERT`, `HW_MEM_ALERT` | 80, 90, 95 | Hardware alert limits (°C, % full, % used) |
 | `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
 | `ALLOW_REMOTE_SETUP` | – | Set to `1` to allow saving Setup through a tunnel (not recommended) |

@@ -143,6 +143,10 @@ ul.s a.it:hover{background:var(--pn)}
 .ws b{color:var(--ink);font-weight:600}
 .ws.live b{color:var(--sl)}
 .ws.err{color:var(--red)}
+.hws{margin:-6px 0 12px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:2px 12px}
+.hws b{color:var(--ink);font-weight:600}
+.hws .hot,.hws .hot b{color:var(--red)}
+.hws.err{color:var(--red)}
 .st{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:13px;white-space:nowrap}
 .st.down{color:var(--red);font-weight:500}
 .empty{color:var(--mut);padding:30px 0}
@@ -288,6 +292,27 @@ function widgetLine(s){
   const fw=w.status==='firewalled'?' · <span title="Incoming connections are blocked; uploads may be slow">firewalled</span>':w.status==='disconnected'?' · disconnected':'';
   return `<span class="ws${moving?' live':''}" style="white-space:pre-wrap">${speeds}${esc(counts)}${fw}</span>`;
 }
+let hw={stats:{},limits:{temp:80,disk:90,mem:95}};
+const gb=b=>(b/1073741824).toFixed(b>=1073741824*100?0:1);
+const upt=s=>s>=172800?Math.floor(s/86400)+' d':s>=7200?Math.floor(s/3600)+' h':Math.max(1,Math.floor(s/60))+' min';
+function hwLine(m){
+  const h=hw.stats[m.admin];if(!h)return'';
+  if(h.error)return `<p class="hws err" title="${esc(h.error)}">Hardware stats unavailable · hover for why</p>`;
+  const L=hw.limits,pc=(a,b)=>a!=null&&b?Math.round(100*a/b):null,parts=[];
+  const item=(label,val,hot,title)=>parts.push(`<span class="${hot?'hot':''}"${title?` title="${esc(title)}"`:''}>${label} <b>${val}</b></span>`);
+  if(h.cpu!=null)item('CPU',Math.round(h.cpu)+'%',false,h.load!=null?`Load ${h.load}${h.cores?' on '+h.cores+' cores':''}`:'');
+  const mp=pc(h.memUsed,h.memTotal);if(mp!=null)item('RAM',`${gb(h.memUsed)} / ${gb(h.memTotal)} GB`,mp>=L.mem,mp+'% used');
+  if(h.temp!=null)item('',Math.round(h.temp)+'°C',h.temp>=L.temp,h.tempSensor?'Hottest sensor: '+h.tempSensor:'');
+  const dp=pc(h.diskUsed,h.diskTotal);if(dp!=null)item('Disk',dp+'%',dp>=L.disk,`${gb(h.diskUsed)} of ${gb(h.diskTotal)} GB`);
+  if(h.guestsTotal)item('Guests',`${h.guestsRunning}/${h.guestsTotal}`,false,'VMs and containers running');
+  if(h.uptime)item('Up',upt(h.uptime));
+  return parts.length?`<p class="hws">${parts.join('')}</p>`:'';
+}
+async function loadHw(){
+  if(!server)return;
+  try{const r=await fetch('api/hw',{cache:'no-store'});if(!r.ok)return;const d=await r.json();
+    if(JSON.stringify(d)!==JSON.stringify(hw)){hw=d;render()}}catch(e){}
+}
 async function loadWidgets(){
   if(!server)return;
   try{const r=await fetch('api/widgets',{cache:'no-store'});if(!r.ok)return;const w=await r.json();
@@ -313,6 +338,7 @@ function render(){
     return `<section class="box${bad?' bad':''}">
       <h2>${esc(m.name)}<span class="role">${esc(m.role)}</span></h2>
       <p class="hw">${esc(m.hw)} · ${(m.services||[]).length} app${(m.services||[]).length==1?'':'s'}</p>
+      ${hwLine(m)}
       <a class="adm" href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer">${LAN?`<span class="dot ${ad?ad.up?'up':'down':'wait'}"></span>`:''}Admin panel<span class="h">${esc(host(m.admin))}${LAN&&ad?' · '+(ad.up?ad.ms+' ms':'down'):''}</span></a>
       <ul class="s">${ss.map(s=>{
         const inner=`<span class="ic" style="background:${col(s.n)}" aria-hidden="true">${esc(String(s.n||'?').slice(0,1).toUpperCase())}</span>
@@ -390,7 +416,7 @@ function split(u){
 function toDraft(d){
   return{...d,machines:d.machines.map(m=>{
     const a=split(m.admin);
-    return{keep:m,name:m.name||'',role:m.role||'',hw:m.hw||'',vlan:m.vlan||'',ip:a.host,aScheme:a.scheme==='http'?'http':'https',aPort:a.port,aPath:a.path,
+    return{keep:m,name:m.name||'',role:m.role||'',hw:m.hw||'',vlan:m.vlan||'',stats:m.stats||'',ip:a.host,aScheme:a.scheme==='http'?'http':'https',aPort:a.port,aPath:a.path,
       apps:(m.services||[]).map(s=>{
         let r;
         if(s.check&&/^(ping|tcp):/.test(s.check)){const c=split(s.check);r={type:c.scheme,host:c.host,port:c.port,link:s.u||''}}
@@ -401,7 +427,7 @@ function toDraft(d){
 function fromDraft(dr){
   const out={...dr,setupDone:true,machines:dr.machines.map(m=>{
     const ip=m.ip.trim(),ap=m.aPort.trim(),pa=m.aPath.trim();
-    const mach={...m.keep,name:m.name.trim(),role:m.role.trim(),hw:m.hw.trim(),vlan:m.vlan.trim(),
+    const mach={...m.keep,name:m.name.trim(),role:m.role.trim(),hw:m.hw.trim(),vlan:m.vlan.trim(),stats:m.stats||undefined,
       admin:`${m.aScheme}://${ip}${ap?':'+ap:''}${pa&&!pa.startsWith('/')?'/':''}${pa}`,
       services:m.apps.map(a=>{
         const h=(a.host.trim()||ip),p=a.port.trim(),l=a.link.trim();
@@ -448,6 +474,7 @@ function drawSetup(){
       <label>What it does${inp(`m${i}-role`,m.role,'e.g. Hypervisor','What it does')}</label>
       <label>Hardware or note${inp(`m${i}-hw`,m.hw,'e.g. Mini PC','Hardware or note')}</label>
       <label>Network / VLAN${inp(`m${i}-vlan`,m.vlan,'e.g. Servers (VLAN 20)','Network or VLAN')}</label>
+      <label>Hardware stats${sel(`m${i}-stats`,m.stats||'',[['','None'],['local','This box (dashboard runs here)'],['proxmox','Proxmox API']],'Hardware stats')}</label>
     </div>
     <div class="adr">
       <label>IP address${inp(`m${i}-ip`,m.ip,'192.168.1.10','IP address','decimal')}</label>
@@ -471,7 +498,7 @@ function drawSetup(){
   </section>`).join('')+`
   <button class="add" type="button" data-act="addBox" style="background:var(--bg)">+ Add box</button>
   <p class="hint">Boxes with the same Network / VLAN name are grouped together on the dashboard. Leave it blank everywhere for one list.</p>
-  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Drag ⋮⋮ to reorder apps and boxes. Apps named qBittorrent show live transfer stats. Boxes you add appear in the panels; the map keeps the original five.</p>
+  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Drag ⋮⋮ to reorder apps and boxes. <b>Hardware stats</b>: pick <i>This box</i> for the machine the dashboard runs on, or <i>Proxmox API</i> for a Proxmox host (needs PROXMOX_TOKEN on the stack). Apps named qBittorrent show live transfer stats. Boxes you add appear in the panels; the map keeps the original five.</p>
   <details class="adv"><summary>Advanced: edit as JSON</summary>
     <p class="hint">For bulk changes. Apply copies this text into the form above; then Save.</p>
     <textarea id="cfg" spellcheck="false" aria-label="Layout as JSON">${esc(JSON.stringify(fromDraft(draft),null,2))}</textarea>
@@ -604,7 +631,7 @@ $('sbody').addEventListener('click',async e=>{
   const i=+t.dataset.i,j=+t.dataset.j,act=t.dataset.act;
   if(act==='addApp'){draft.machines[i].apps.push({n:'',d:'',type:'http',host:'',port:'',link:''});drawSetup();$(`a${i}-${draft.machines[i].apps.length-1}-n`).focus()}
   if(act==='delApp'){draft.machines[i].apps.splice(j,1);drawSetup()}
-  if(act==='addBox'){draft.machines.push({keep:{},name:'',role:'',hw:'',vlan:'',ip:'',aScheme:'http',aPort:'',aPath:'',apps:[]});drawSetup();$(`m${draft.machines.length-1}-name`).focus()}
+  if(act==='addBox'){draft.machines.push({keep:{},name:'',role:'',hw:'',vlan:'',stats:'',ip:'',aScheme:'http',aPort:'',aPath:'',apps:[]});drawSetup();$(`m${draft.machines.length-1}-name`).focus()}
   if(act==='delBox'){const nm=draft.machines[i].name||'this box';if(t.dataset.sure){draft.machines.splice(i,1);drawSetup();msg(`Removed ${nm}. Cancel to undo.`)}else{t.dataset.sure=1;t.textContent='Click again to remove'}}
   if(act==='applyJson'){try{const d=JSON.parse($('cfg').value);if(!Array.isArray(d.machines))throw new Error('Needs a "machines" list.');draft=toDraft(d);drawSetup();msg('Applied. Check the fields, then Save.')}catch(err){msg('Not applied: '+err.message,true)}}
   if(act==='copyJson'){try{await navigator.clipboard.writeText($('cfg').value);msg('Copied.')}catch(err){$('cfg').select();msg('Selected; press Ctrl+C to copy.')}}
@@ -702,7 +729,7 @@ async function boot(saved){
   if(saved?.q)$('q').value=saved.q;
   render();checkAll();
   if(saved?.draft){draft=saved.draft;openSetup(true)}
-  version();setInterval(version,3600000);loadWidgets();setInterval(()=>{if(!document.hidden)loadWidgets()},10000);speed();setInterval(()=>{if(!document.hidden)drawSpeed()},60000);
+  version();setInterval(version,3600000);loadWidgets();setInterval(()=>{if(!document.hidden)loadWidgets()},10000);loadHw();setInterval(()=>{if(!document.hidden)loadHw()},15000);speed();setInterval(()=>{if(!document.hidden)drawSpeed()},60000);
   if(LAN)setInterval(()=>{if(!document.hidden)checkAll()},30000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LAN&&(!last||Date.now()-last>30000))checkAll()});
 }

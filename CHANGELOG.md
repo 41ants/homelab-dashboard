@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+- Hardware stats on box cards: CPU, RAM, hottest temperature, disk and uptime; for Proxmox also VMs and containers running
+- Pick per box in Setup: **This box** (where the dashboard runs, read directly) or **Proxmox API** (read-only token in `PROXMOX_TOKEN`)
+- Values past a limit turn red and send a phone alert, plus a note when they recover (`HW_TEMP_ALERT` 80 °C, `HW_DISK_ALERT` 90 %, `HW_MEM_ALERT` 95 %)
+
 ## 1.4.0
 - qBittorrent rows show live stats every 10 seconds: download/upload speed, torrents downloading, seeding and sharing right now (any app named qBittorrent, or `"widget": "qbittorrent"`)
 - Setup: drag the ⋮⋮ handle to reorder apps within a box, or whole boxes (mouse, touch, or arrow keys)

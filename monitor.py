@@ -299,6 +299,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if "refresh" in self.path:
                 check_update(force=True)
             return self.reply(200, json.dumps(version_info()), "application/json")
+        if p == "/api/hw":
+            return self.reply(200, json.dumps({"stats": HW, "limits": {"temp": HW_TEMP_ALERT, "disk": HW_DISK_ALERT,
+                              "mem": HW_MEM_ALERT}, "proxmoxToken": bool(PROXMOX_TOKEN)}), "application/json")
         if p == "/api/widgets":
             return self.reply(200, json.dumps(WIDGETS), "application/json")
         if p == "/api/speedtest":
@@ -764,6 +767,136 @@ def widget_loop():
         time.sleep(10)
 
 
+# ---------------- hardware stats: this box (local) and Proxmox (API) ----------------
+
+PROXMOX_TOKEN = E("PROXMOX_TOKEN", "")      # USER@REALM!TOKENID=SECRET, e.g. root@pam!dashboard=xxxxxxxx-...
+HW_TEMP_ALERT = float(E("HW_TEMP_ALERT") or 80)
+HW_DISK_ALERT = float(E("HW_DISK_ALERT") or 90)
+HW_MEM_ALERT = float(E("HW_MEM_ALERT") or 95)
+HW = {}                 # machine admin URL -> stats
+HW_ALERTS = set()       # (admin, what) currently alerting
+_CPU_PREV = None
+_PVE_NODE = {}
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def local_stats():
+    global _CPU_PREV
+    v = [int(x) for x in read("/proc/stat").splitlines()[0].split()[1:]]
+    idle, total = v[3] + (v[4] if len(v) > 4 else 0), sum(v[:8])
+    cpu = None
+    if _CPU_PREV and total > _CPU_PREV[1]:
+        cpu = round(100 * (1 - (idle - _CPU_PREV[0]) / (total - _CPU_PREV[1])), 1)
+    _CPU_PREV = (idle, total)
+    mem = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in read("/proc/meminfo").splitlines() if l.split(":")[0] in ("MemTotal", "MemAvailable")}
+    temps = []
+    for z in sorted(__import__("glob").glob("/sys/class/thermal/thermal_zone*")):
+        try:
+            temps.append((read(z + "/type").strip(), int(read(z + "/temp")) / 1000))
+        except (OSError, ValueError):
+            pass
+    hot = max(temps, key=lambda t: t[1]) if temps else None
+    fs = os.statvfs(os.path.dirname(os.path.abspath(CONFIG)))
+    return {"cpu": cpu, "cores": os.cpu_count(), "load": float(read("/proc/loadavg").split()[0]),
+            "memUsed": mem["MemTotal"] - mem.get("MemAvailable", 0), "memTotal": mem["MemTotal"],
+            "temp": round(hot[1], 1) if hot else None, "tempSensor": hot[0] if hot else None,
+            "diskUsed": (fs.f_blocks - fs.f_bfree) * fs.f_frsize, "diskTotal": fs.f_blocks * fs.f_frsize,
+            "uptime": int(float(read("/proc/uptime").split()[0]))}
+
+
+def pve_get(base, path):
+    req = urllib.request.Request(base + "/api2/json" + path,
+                                 headers={"Authorization": f"PVEAPIToken={PROXMOX_TOKEN}", "User-Agent": "homelab-dashboard"})
+    try:
+        with OPENER.open(req, timeout=TIMEOUT) as r:
+            return json.loads(r.read())["data"]
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise RuntimeError("Proxmox rejected the API token: check PROXMOX_TOKEN (format USER@REALM!TOKENID=SECRET)")
+        if e.code == 403:
+            raise RuntimeError("the API token has no permission: in Proxmox, Datacenter > Permissions > Add > API Token "
+                               "Permission, path /, role PVEAuditor")
+        raise RuntimeError(f"Proxmox answered {e.code}")
+
+
+def proxmox_stats(m):
+    if not PROXMOX_TOKEN:
+        raise RuntimeError("set PROXMOX_TOKEN on the dashboard's stack (a read-only Proxmox API token)")
+    parts = urllib.parse.urlsplit(m.get("admin") or "")
+    base = f"{parts.scheme}://{parts.netloc}"
+    node = m.get("node") or _PVE_NODE.get(base)
+    if not node:
+        nodes = pve_get(base, "/nodes")
+        node = _PVE_NODE[base] = (nodes[0] if nodes else {}).get("node")
+        if not node:
+            raise RuntimeError("Proxmox listed no nodes")
+    st = pve_get(base, f"/nodes/{node}/status")
+    guests = []
+    for kind in ("lxc", "qemu"):
+        try:
+            guests += pve_get(base, f"/nodes/{node}/{kind}")
+        except RuntimeError:
+            pass
+    mem, rootfs = st.get("memory", {}), st.get("rootfs", {})
+    load = st.get("loadavg") or [0]
+    return {"cpu": round(float(st.get("cpu", 0)) * 100, 1), "cores": (st.get("cpuinfo") or {}).get("cpus"),
+            "load": float(load[0]), "memUsed": mem.get("used"), "memTotal": mem.get("total"),
+            "diskUsed": rootfs.get("used"), "diskTotal": rootfs.get("total"), "uptime": st.get("uptime"),
+            "guestsRunning": sum(g.get("status") == "running" for g in guests), "guestsTotal": len(guests), "node": node}
+
+
+def hw_check_alerts(m, st):
+    pct = lambda a, b: 100 * a / b if a is not None and b else None
+    checks = {"temp": (st.get("temp"), HW_TEMP_ALERT, "°C", f"Temperature {st.get('temp')}°C"),
+              "disk": (pct(st.get("diskUsed"), st.get("diskTotal")), HW_DISK_ALERT, "%", "Disk {:.0f}% full"),
+              "mem": (pct(st.get("memUsed"), st.get("memTotal")), HW_MEM_ALERT, "%", "Memory {:.0f}% used")}
+    for what, (val, limit, unit, text) in checks.items():
+        key = (m.get("admin"), what)
+        if val is None:
+            continue
+        if val >= limit and key not in HW_ALERTS:
+            HW_ALERTS.add(key)
+            notify(f"{m.get('name')}: {what} high", text.format(val) + f" (limit {limit:.0f}{unit})", True)
+        elif val < limit - 3 and key in HW_ALERTS:
+            HW_ALERTS.discard(key)
+            notify(f"{m.get('name')}: {what} back to normal", text.format(val), False)
+
+
+def hw_loop():
+    tick = 0
+    while True:
+        try:
+            with open(CONFIG) as f:
+                machines = json.load(f).get("machines", [])
+        except Exception:
+            machines = []
+        wanted = {m.get("admin"): m for m in machines if m.get("stats") in ("local", "proxmox") and m.get("admin")}
+        for k in list(HW):
+            if k not in wanted:
+                HW.pop(k, None)
+        for admin, m in wanted.items():
+            if m["stats"] == "proxmox" and tick % 2:
+                continue  # Proxmox every 30 s, this box every 15 s
+            try:
+                st = local_stats() if m["stats"] == "local" else proxmox_stats(m)
+                st.update(kind=m["stats"], at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                if st.get("cpu") is None and admin in HW:
+                    st["cpu"] = HW[admin].get("cpu")
+                HW[admin] = st
+                hw_check_alerts(m, st)
+            except Exception as e:
+                msg = str(e)[:300] if isinstance(e, RuntimeError) else f"can't read stats ({getattr(e, 'reason', e)})"[:300]
+                if HW.get(admin, {}).get("error") != msg:
+                    log(f"hardware stats for {m.get('name')}: {msg}")
+                HW[admin] = {"kind": m["stats"], "error": msg}
+        tick += 1
+        time.sleep(15)
+
+
 # ---------------- runner mode: only runs speed tests for a dashboard elsewhere ----------------
 
 RUN_LOCK = threading.Lock()
@@ -859,4 +992,5 @@ elif __name__ == "__main__":
     if E("SPEEDTEST", "1") != "0":
         threading.Thread(target=speed_loop, daemon=True).start()
     threading.Thread(target=widget_loop, daemon=True).start()
+    threading.Thread(target=hw_loop, daemon=True).start()
     main()
