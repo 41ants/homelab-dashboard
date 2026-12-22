@@ -1009,17 +1009,41 @@ def snmp_stats(m):
     for k, v in st_tab.items():
         col, _, idx = k.partition(".")
         rows.setdefault(idx, {})[col] = v
-    mem = next((r for r in rows.values() if r.get("2") == "1.3.6.1.2.1.25.2.1.2"), None)       # hrStorageRam
-    root = next((r for r in rows.values() if r.get("3") == "/"), None)
+    size = lambda r, c: r[c] * r.get("4", 1) if r and isinstance(r.get(c), int) else None
+    descr = lambda r: str(r.get("3") or "")
+    # Memory: hrStorageRam. FreeBSD/pfSense lists several RAM-type rows; prefer the "Real Memory" one.
+    rams = [r for r in rows.values() if r.get("2") == "1.3.6.1.2.1.25.2.1.2" and (size(r, "5") or 0) > 0]
+    mem = next((r for r in rams if "real" in descr(r).lower() or "physical" in descr(r).lower()), None) or \
+        (max(rams, key=lambda r: size(r, "5")) if rams else None)
+    mem_used, mem_total = size(mem, "6"), size(mem, "5")
+    # Root filesystem: "/" on Linux; FreeBSD (pfSense) writes "/, type: zfs, dev: pfSense/ROOT/default".
+    root = next((r for r in rows.values() if descr(r) == "/" or descr(r).startswith(("/,", "/ "))), None)
+    disk_used, disk_total = size(root, "6"), size(root, "5")
+    # Fall back to the UCD module (also built into pfSense) for whatever is still missing.
+    if not mem_total:
+        kb = lambda o: (lambda v: v * 1024 if isinstance(v, int) else None)(snmp_request(host, o)[1])
+        total, avail = kb("1.3.6.1.4.1.2021.4.5.0"), kb("1.3.6.1.4.1.2021.4.6.0")
+        cached, buf = kb("1.3.6.1.4.1.2021.4.15.0") or 0, kb("1.3.6.1.4.1.2021.4.14.0") or 0
+        if total:
+            mem_total, mem_used = total, max(0, total - (avail or 0) - cached - buf)
+    if not disk_total:
+        paths = snmp_walk(host, "1.3.6.1.4.1.2021.9.1.2")
+        idx = next((k for k, v in paths.items() if v == "/"), None)
+        if idx:
+            t, u = snmp_request(host, f"1.3.6.1.4.1.2021.9.1.6.{idx}")[1], snmp_request(host, f"1.3.6.1.4.1.2021.9.1.8.{idx}")[1]
+            if isinstance(t, int) and t > 0:
+                disk_total, disk_used = t * 1024, (u or 0) * 1024
     up = snmp_request(host, "1.3.6.1.2.1.25.1.1.0")[1] or snmp_request(host, "1.3.6.1.2.1.1.3.0")[1]
     if not loads and not rows:
         raise RuntimeError("SNMP answered but without Host Resources data: in pfSense, Services > SNMP, tick the "
                            "Host Resources module and save")
-    size = lambda r, c: r[c] * r.get("4", 1) if r and isinstance(r.get(c), int) else None
-    return {"cpu": round(sum(loads) / len(loads), 1) if loads else None, "cores": len(loads) or None,
-            "memUsed": size(mem, "6"), "memTotal": size(mem, "5"),
-            "diskUsed": size(root, "6"), "diskTotal": size(root, "5"),
-            "uptime": int(up / 100) if isinstance(up, int) else None}
+    out = {"cpu": round(sum(loads) / len(loads), 1) if loads else None, "cores": len(loads) or None,
+           "memUsed": mem_used, "memTotal": mem_total, "diskUsed": disk_used, "diskTotal": disk_total,
+           "uptime": int(up / 100) if isinstance(up, int) else None}
+    if not mem_total or not disk_total:
+        out["note"] = "storage rows seen: " + "; ".join(f"{descr(r)[:40]} ({r.get('2', '?').rsplit('.', 1)[-1]})"
+                                                        for r in list(rows.values())[:12])
+    return out
 
 
 def hw_check_alerts(m, st):

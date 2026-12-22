@@ -326,7 +326,7 @@ function hwLine(m){
   const dp=pc(h.diskUsed,h.diskTotal);if(dp!=null)item('Disk',dp+'%',dp>=L.disk,`${gb(h.diskUsed)} of ${gb(h.diskTotal)} GB`);
   if(h.guestsTotal)item('Guests',`${h.guestsRunning}/${h.guestsTotal}`,false,'VMs and containers running');
   if(h.uptime)item('Up',upt(h.uptime));
-  return parts.length?`<p class="hws">${parts.join('')}</p>`:'';
+  return parts.length?`<p class="hws"${h.note?` title="${esc(h.note)}"`:''}>${parts.join('')}</p>`:'';
 }
 async function loadHw(){
   if(!server)return;

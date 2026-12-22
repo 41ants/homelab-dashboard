@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.1
+- pfSense SNMP: RAM and disk now show. FreeBSD names its root filesystem `/, type: zfs, …`, and the reader now understands that, with the UCD module as a fallback
+
 ## 1.6.0
 - Hardware stats for every server: **Stats agent** (same image, `MODE=agent`) for other Linux boxes like a spare PC or Unraid, and **SNMP** for pfSense (built-in service, no packages)
 - PC temperature sensors (Intel coretemp, AMD k10temp) alongside ARM thermal zones
