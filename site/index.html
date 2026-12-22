@@ -560,11 +560,12 @@ function drawSpeed(){
   $('csvLink').hidden=!(spd.count>0);
   const l=spd.latest;let t;
   if(spd.running)t='Testing internet speed…';
+  else if(spd.error)t='Last speed test failed · hover for why · click to retry';
   else if(l)t=`↓ ${bw(l.down)}  ·  ↑ ${bw(l.up)}  ·  ${Math.round(l.ping)} ms  ·  ${ago(l.time)}`;
-  else if(spd.error)t='Speed test failed · click to retry';
   else t='No speed test yet · click to run one';
   $('spd').removeAttribute('hidden');$('spdText').textContent=t;$('spdM').textContent=t;$('spdM').hidden=false;
-  const tip=l&&!spd.running?`${l.server||''}${l.isp?' · '+l.isp:''}\nTested ${new Date(l.time).toLocaleString()}${l.from&&l.from!=='local'?' from '+l.from:''}${spd.everyHours>0?`\nTests every ${spd.everyHours} h`:''}\nClick to test now`:
+  const tip=spd.error&&!spd.running?`Last test failed: ${spd.error}${l?`\nPrevious result: ↓ ${bw(l.down)} ↑ ${bw(l.up)}, ${ago(l.time)}`:''}\nClick to try again`:
+    l&&!spd.running?`${l.server||''}${l.isp?' · '+l.isp:''}\nTested ${new Date(l.time).toLocaleString()}${l.from&&l.from!=='local'?' from '+l.from:''}${spd.everyHours>0?`\nTests every ${spd.everyHours} h`:''}\nClick to test now`:
     spd.error&&!spd.running?'Last test failed: '+spd.error:'Click to run a speed test';
   $('spdTip').textContent=tip;
   $('spd').classList.toggle('slow',!!(spd.error&&!spd.running));

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1
+- A failed speed test now shows on the speed line ("Last speed test failed") with the reason on hover, instead of quietly showing the previous result
+
 ## 1.3.0
 - Speed test runner: run the same image with `MODE=speedtest-runner` on a faster box; set **Setup → Internet speed test → Run tests on** to its address. The dashboard stays where it is and keeps the history.
 - Runner is token-protected (`RUNNER_TOKEN` on the runner, `SPEEDTEST_RUNNER_TOKEN` on the dashboard) and only answers callers inside the home network
