@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+- qBittorrent rows show live stats every 10 seconds: download/upload speed, torrents downloading, seeding and sharing right now (any app named qBittorrent, or `"widget": "qbittorrent"`)
+- Setup: drag the ⋮⋮ handle to reorder apps within a box, or whole boxes (mouse, touch, or arrow keys)
+- Compact top: one-line header, shorter headline when several boxes are down, tighter map, layout note moved to the footer
+
 ## 1.3.1
 - A failed speed test now shows on the speed line ("Last speed test failed") with the reason on hover, instead of quietly showing the previous result
 

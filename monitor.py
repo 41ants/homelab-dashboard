@@ -299,6 +299,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if "refresh" in self.path:
                 check_update(force=True)
             return self.reply(200, json.dumps(version_info()), "application/json")
+        if p == "/api/widgets":
+            return self.reply(200, json.dumps(WIDGETS), "application/json")
         if p == "/api/speedtest":
             return self.reply(200, json.dumps(speed_info()), "application/json")
         if p == "/api/speedtest.csv":
@@ -656,6 +658,112 @@ def seed_config():
         log(f"no config yet: started {CONFIG} from the example layout")
 
 
+# ---------------- app stats: live numbers for apps that have them (qBittorrent) ----------------
+
+QBIT_USER, QBIT_PASS = E("QBIT_USERNAME", ""), E("QBIT_PASSWORD", "")
+WIDGETS = {}          # service URL -> latest stats
+QBIT_COOKIES = {}     # base URL -> session cookie
+DL_STATES = {"downloading", "forcedDL", "metaDL", "forcedMetaDL"}
+STALLED_DL = {"stalledDL"}
+UP_ACTIVE = {"uploading", "forcedUP"}
+SEED_STATES = UP_ACTIVE | {"stalledUP", "queuedUP"}
+
+
+def widget_targets():
+    """Apps that get live stats: anything named like qBittorrent, or with "widget": "qbittorrent"."""
+    out = {}
+    try:
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    except Exception:
+        return out
+    for m in cfg.get("machines", []):
+        for svc in m.get("services", []):
+            u = svc.get("u") or ""
+            kind = svc.get("widget") or ("qbittorrent" if "qbit" in (svc.get("n") or "").lower() else None)
+            if kind == "qbittorrent" and u.startswith(("http://", "https://")):
+                out[u] = kind
+    return out
+
+
+class QbitAuth(Exception):
+    pass
+
+
+def qbit_request(base, path, data=None):
+    h = {"Referer": base, "User-Agent": "homelab-dashboard"}
+    if QBIT_COOKIES.get(base):
+        h["Cookie"] = QBIT_COOKIES[base]
+    req = urllib.request.Request(base + path, data=data, headers=h, method="POST" if data is not None else "GET")
+    try:
+        with OPENER.open(req, timeout=TIMEOUT) as r:
+            return r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise QbitAuth(e.code)
+        raise
+
+
+def qbit_login(base):
+    if not (QBIT_USER and QBIT_PASS):
+        raise RuntimeError("qBittorrent asked for a login. In qBittorrent: Settings > Web UI > Authentication, tick "
+                           "'Bypass authentication for clients in whitelisted IP subnets' and add this box's IP, "
+                           "or set QBIT_USERNAME and QBIT_PASSWORD on the dashboard's stack.")
+    QBIT_COOKIES.pop(base, None)
+    body = urllib.parse.urlencode({"username": QBIT_USER, "password": QBIT_PASS}).encode()
+    try:
+        txt, hdrs = qbit_request(base, "/api/v2/auth/login", body)
+    except QbitAuth as e:
+        raise RuntimeError("qBittorrent rejected the username/password" if str(e) == "401" else
+                           "qBittorrent has temporarily banned this box after failed logins")
+    if txt.strip().lower().startswith(b"fails"):
+        raise RuntimeError("qBittorrent rejected the username/password")
+    for c in hdrs.get_all("Set-Cookie") or []:
+        name_val = c.split(";", 1)[0]
+        if name_val.split("=", 1)[0] == "SID" or name_val.startswith("QBT_SID_"):
+            QBIT_COOKIES[base] = name_val
+            return
+    raise RuntimeError("qBittorrent login gave no session cookie")
+
+
+def qbit_get(base, path):
+    try:
+        return json.loads(qbit_request(base, path)[0])
+    except QbitAuth:
+        qbit_login(base)
+        return json.loads(qbit_request(base, path)[0])
+
+
+def qbit_stats(u):
+    parts = urllib.parse.urlsplit(u)
+    base = f"{parts.scheme}://{parts.netloc}"
+    info = qbit_get(base, "/api/v2/transfer/info")
+    torrents = qbit_get(base, "/api/v2/torrents/info")
+    states = [t.get("state") for t in torrents if isinstance(t, dict)]
+    return {"kind": "qbittorrent", "down": info.get("dl_info_speed", 0), "up": info.get("up_info_speed", 0),
+            "downloading": sum(s in DL_STATES for s in states), "stalled": sum(s in STALLED_DL for s in states),
+            "uploading": sum(s in UP_ACTIVE for s in states), "seeding": sum(s in SEED_STATES for s in states),
+            "total": len(states), "status": info.get("connection_status"),
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def widget_loop():
+    while True:
+        targets = widget_targets()
+        for u in list(WIDGETS):
+            if u not in targets:
+                WIDGETS.pop(u, None)
+        for u, kind in targets.items():
+            try:
+                WIDGETS[u] = qbit_stats(u)
+            except Exception as e:
+                msg = str(e) if isinstance(e, RuntimeError) else f"can't read stats ({getattr(e, 'reason', e)})"
+                if WIDGETS.get(u, {}).get("error") != msg[:300]:
+                    log(f"{kind} stats for {u}: {msg[:300]}")
+                WIDGETS[u] = {"kind": kind, "error": msg[:300]}
+        time.sleep(10)
+
+
 # ---------------- runner mode: only runs speed tests for a dashboard elsewhere ----------------
 
 RUN_LOCK = threading.Lock()
@@ -750,4 +858,5 @@ elif __name__ == "__main__":
         threading.Thread(target=update_loop, daemon=True).start()
     if E("SPEEDTEST", "1") != "0":
         threading.Thread(target=speed_loop, daemon=True).start()
+    threading.Thread(target=widget_loop, daemon=True).start()
     main()

@@ -30,14 +30,15 @@ button,input,textarea,select{font:inherit;font-size:16px;color:inherit}
 
 <style>
 header{border-bottom:1px solid var(--ln)}
-.top{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;justify-content:space-between;padding-top:22px;padding-bottom:18px}
-.tab{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:3px 10px;margin-bottom:12px}
-h1{font-size:clamp(32px,5vw,48px)}
-.sub{color:var(--mut);margin:6px 0 0}
-.sum{display:flex;gap:20px;align-items:end;flex-wrap:wrap}
-.big{font:600 clamp(34px,5vw,48px)/1 "Source Serif 4",Georgia,serif}
-.big small{font:500 15px Inter,sans-serif;color:var(--mut);margin-left:6px}
-.tools{display:flex;gap:8px;flex-wrap:wrap;width:100%}
+.top{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding-top:14px;padding-bottom:12px}
+.hl{display:flex;align-items:center;gap:12px;flex:1 1 380px;flex-wrap:wrap;row-gap:4px}
+.hl h1{flex:1 1 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font-size:12px;font-weight:600;padding:3px 9px}
+h1{font-size:clamp(22px,2.8vw,30px)}
+.sum{display:flex;gap:16px;align-items:baseline}
+.big{font:600 clamp(22px,2.8vw,30px)/1 "Source Serif 4",Georgia,serif;white-space:nowrap}
+.big small{font:500 13px Inter,sans-serif;color:var(--mut);margin-left:5px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;flex:1 1 560px}
 #q{flex:1 1 240px;height:44px;padding:0 14px;border:1px solid var(--ln);background:var(--bg);border-radius:6px}
 #when{color:var(--mut);font-size:13px;align-self:center}
 .todo{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:6px;margin-top:4px;width:100%}
@@ -53,10 +54,9 @@ h1{font-size:clamp(32px,5vw,48px)}
 </style>
 <header>
   <div class="w top">
-    <div>
+    <div class="hl">
       <span class="tab">Homelab</span>
       <h1 id="headline">Checking your lab…</h1>
-      <p class="sub">Every admin panel and self-hosted app on the home network, with a live status for each.</p>
       <button id="spdM" type="button" hidden></button>
     </div>
     <div class="sum">
@@ -87,14 +87,14 @@ h1{font-size:clamp(32px,5vw,48px)}
 </header>
 
 <style>
-.map{background:var(--pn);padding:20px 0 8px}
-.map svg{display:block;width:100%;height:auto;max-height:50vh}
+.map{background:var(--pn);padding:10px 0 12px}
+.map svg{display:block;width:100%;height:auto;max-height:34vh}
 .map .spd{cursor:pointer}
 .map .spd text{font-size:13px;fill:var(--mut);font-variant-numeric:tabular-nums}
 .map .spd:hover text,.map .spd:focus text{fill:var(--ink)}
 .map .spd:focus{outline:none}
 .map .spd.slow text{fill:var(--red)}
-#spdM{display:none;font-size:13px;color:var(--mut);margin:6px 0 0;background:none;border:0;padding:0;text-align:left;cursor:pointer;min-height:24px}
+#spdM{display:none;font-size:13px;color:var(--mut);margin:0;flex-basis:100%;background:none;border:0;padding:0;text-align:left;cursor:pointer;min-height:24px}
 @media(max-width:600px){#spdM:not([hidden]){display:block}}
 .map text{font-family:Inter,sans-serif;fill:var(--ink)}
 .map .k{font-size:12px;fill:var(--mut)}
@@ -103,27 +103,26 @@ h1{font-size:clamp(32px,5vw,48px)}
 </style>
 <section class="map" aria-label="Network map">
   <div class="w">
-    <svg viewBox="0 -34 1000 334" role="img" aria-label="Internet connects to the pfSense router; the Omada controller manages the switches and access points; Proxmox, Unraid and the Navidrome Shuttle PC sit on the LAN behind it.">
+    <svg viewBox="0 -36 1000 216" role="img" aria-label="Internet connects to the pfSense router; the Omada controller manages the switches and access points; Proxmox, Unraid and the Navidrome Shuttle PC sit on the LAN behind it.">
       <g stroke="currentColor" style="color:var(--ln)" stroke-width="2" fill="none">
-        <path d="M500 40 V92"/><path d="M500 132 V170"/>
-        <path d="M130 170 H870"/>
-        <path d="M130 170 V212"/><path d="M370 170 V212"/><path d="M630 170 V212"/><path d="M870 170 V132"/>
+        <path d="M500 30 V53"/><path d="M500 93 V112"/>
+        <path d="M130 112 H870"/>
+        <path d="M130 112 V129"/><path d="M370 112 V129"/><path d="M630 112 V129"/><path d="M870 112 V97"/>
       </g>
       <g id="nodes"></g>
-      <circle cx="500" cy="26" r="16" fill="none" stroke="var(--mut)" stroke-width="2"/>
-      <path d="M484 26 H516 M500 10 C490 18 490 34 500 42 M500 10 C510 18 510 34 500 42" stroke="var(--mut)" stroke-width="1.5" fill="none"/>
-      <text x="526" y="31" class="k">Internet</text>
+      <circle cx="500" cy="14" r="16" fill="none" stroke="var(--mut)" stroke-width="2"/>
+      <path d="M484 14 H516 M500 -2 C490 6 490 22 500 30 M500 -2 C510 6 510 22 500 30" stroke="var(--mut)" stroke-width="1.5" fill="none"/>
+      <text x="526" y="19" class="k">Internet</text>
       <g id="spd" class="spd" hidden tabindex="0" role="button" aria-label="Internet speed. Click to run a speed test.">
         <title id="spdTip">Click to run a speed test</title>
-        <text id="spdText" x="500" y="-12" text-anchor="middle" style="white-space:pre"></text>
+        <text id="spdText" x="500" y="-14" text-anchor="middle" style="white-space:pre"></text>
       </g>
     </svg>
-    <p class="note" id="mode"></p>
   </div>
 </section>
 
 <style>
-main{padding:28px 0 48px}
+main{padding:24px 0 48px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:20px;margin-bottom:36px}
 .vl{font-size:28px;margin:0 0 14px;display:flex;gap:10px;align-items:center}
 .vl::before{content:"";width:14px;height:14px;background:var(--red)}
@@ -140,6 +139,10 @@ ul.s .it{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:c
 ul.s a.it:hover{background:var(--pn)}
 .ic{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;font-weight:600;font-size:14px;color:#fff}
 .nm{font-weight:500}.ds{display:block;color:var(--mut);font-size:13px}
+.ws{display:block;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+.ws b{color:var(--ink);font-weight:600}
+.ws.live b{color:var(--sl)}
+.ws.err{color:var(--red)}
 .st{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:13px;white-space:nowrap}
 .st.down{color:var(--red);font-weight:500}
 .empty{color:var(--mut);padding:30px 0}
@@ -168,7 +171,14 @@ ul.s a.it:hover{background:var(--pn)}
 .sb input,.sb select{height:44px;padding:0 10px;border:1px solid var(--ln);border-radius:6px;background:var(--bg);width:100%}
 .sb input.err{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
 .adr{display:grid;grid-template-columns:minmax(0,1.4fr) 110px 100px minmax(0,1fr);gap:10px;margin-top:10px}
-.ah,.ar{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) 104px minmax(0,1.2fr) 80px minmax(0,1.2fr) 44px;gap:8px;align-items:end}
+.ah,.ar{display:grid;grid-template-columns:32px minmax(0,1.2fr) minmax(0,1.3fr) 104px minmax(0,1.2fr) 80px minmax(0,1.2fr) 44px;gap:8px;align-items:end}
+.grip{width:32px;height:44px;border:0;background:none;color:var(--mut);cursor:grab;touch-action:none;font-size:18px;line-height:1;border-radius:6px;padding:0}
+.grip:hover,.grip:focus-visible{color:var(--ink);background:var(--pn)}
+.dragging{opacity:.85;box-shadow:0 8px 24px #0005;background:var(--bg);position:relative;z-index:5;border-radius:8px}
+.dragging .grip{cursor:grabbing}
+body.dragmode{user-select:none;cursor:grabbing}
+.mh .grip{margin-right:4px}
+.mh h3{flex:1}
 .ah{font-size:13px;color:var(--mut);font-weight:500;margin:16px 0 4px}
 .ar{padding:6px 0;border-bottom:1px solid var(--ln)}
 .ar label span{display:none}
@@ -187,9 +197,10 @@ details.adv summary{cursor:pointer;font-weight:500;padding:10px 0}
   .adr{grid-template-columns:1fr 1fr}
   .ah{display:none}
   .ar{grid-template-columns:1fr 1fr;padding:12px 0}
+  .ar .grip{grid-column:1;grid-row:1}
   .ar label span{display:block}
   .ar .w2{grid-column:1/-1}
-  .ar .x{justify-self:end;grid-column:2}
+  .ar .x{justify-self:end;grid-column:2;grid-row:1}
 }
 footer{border-top:1px solid var(--ln);color:var(--mut);font-size:13px;padding:18px 0 28px}
 </style>
@@ -208,7 +219,7 @@ footer{border-top:1px solid var(--ln);color:var(--mut);font-size:13px;padding:18
   </div>
 </dialog>
 
-<footer><div class="w"><div id="foot">Status refreshes every 30 seconds. When the monitor is running, the dots show its results and it sends phone alerts; otherwise your browser checks each address itself.</div>
+<footer><div class="w"><div id="mode" style="margin-bottom:4px"></div><div id="foot">Status refreshes every 30 seconds. When the monitor is running, the dots show its results and it sends phone alerts; otherwise your browser checks each address itself.</div>
   <div class="ver" id="ver" hidden><span id="verText"></span><button class="lnk" id="verCheck" type="button">Check for updates</button><a class="lnk" id="csvLink" href="api/speedtest.csv" download hidden>Speed test history (CSV)</a></div>
 </div></footer>
 
@@ -248,13 +259,13 @@ let LAN=HOME,data=structuredClone(DEF),src='built-in defaults',stat={},last=null
 /* ---------- dashboard ---------- */
 function nodes(){
   $('nodes').innerHTML=data.machines.filter(m=>m.x!=null&&m.y!=null).map(m=>{
-    const lead=m.name==='pfSense',s=stat[m.check||m.admin];
+    const lead=m.name==='pfSense',s=stat[m.check||m.admin],y=Math.round(m.y*0.65);
     const fill=s===undefined?'var(--ln)':s.up?'var(--up)':'var(--red)';
     return `<a href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer"><g>
-      <rect x="${m.x-95}" y="${m.y-20}" width="190" height="${lead?40:56}" rx="7" fill="${lead?'var(--ink)':'var(--bg)'}" stroke="${s&&!s.up?'var(--red)':'var(--ink)'}" stroke-width="2"/>
-      ${LAN?`<circle cx="${m.x-76}" cy="${m.y}" r="6" fill="${fill}"/>`:''}
-      <text x="${m.x}" y="${m.y+(lead?6:2)}" text-anchor="middle" font-weight="600" font-size="16" style="fill:${lead?'var(--bg)':'var(--ink)'}">${esc(m.name)}</text>
-      ${lead?'':`<text x="${m.x}" y="${m.y+22}" text-anchor="middle" class="k">${esc(m.hw)}</text>`}
+      <rect x="${m.x-95}" y="${y-(lead?20:22)}" width="190" height="${lead?40:46}" rx="7" fill="${lead?'var(--ink)':'var(--bg)'}" stroke="${s&&!s.up?'var(--red)':'var(--ink)'}" stroke-width="2"/>
+      ${LAN?`<circle cx="${m.x-76}" cy="${y}" r="6" fill="${fill}"/>`:''}
+      <text x="${m.x}" y="${y+(lead?6:-1)}" text-anchor="middle" font-weight="600" font-size="16" style="fill:${lead?'var(--bg)':'var(--ink)'}">${esc(m.name)}</text>
+      ${lead?'':`<text x="${m.x}" y="${y+16}" text-anchor="middle" class="k">${esc(m.hw)}</text>`}
     </g></a>`}).join('');
 }
 function badge(u){
@@ -263,6 +274,24 @@ function badge(u){
   if(!s&&!/^https?:/.test(u))return '<span class="st">Monitor only</span>';
   if(!s)return '<span class="st"><span class="dot wait"></span>…</span>';
   return s.up?`<span class="st"><span class="dot up"></span>${s.ms} ms</span>`:'<span class="st down"><span class="dot down"></span>Down</span>';
+}
+/* ---------- app stats (qBittorrent) ---------- */
+let widgets={};
+const rate=b=>b>=1e6?(b/1e6).toFixed(b>=1e7?0:1)+' MB/s':b>=1e3?Math.round(b/1e3)+' KB/s':Math.round(b||0)+' B/s';
+function widgetLine(s){
+  const w=widgets[s.u];if(!w)return'';
+  if(w.error)return `<span class="ws err" title="${esc(w.error)}">Stats unavailable · hover for why</span>`;
+  const moving=(w.down>1000)||(w.up>1000);
+  const counts=[w.downloading?`${w.downloading} downloading`:'',w.seeding?`${w.seeding} seeding${w.uploading?` (${w.uploading} sharing now)`:''}`:'',
+    !w.downloading&&!w.seeding&&w.total?`${w.total} torrent${w.total==1?'':'s'}, none active`:''].filter(Boolean).join(' · ')||'No torrents';
+  const speeds=moving?`↓ <b>${rate(w.down)}</b>  ↑ <b>${rate(w.up)}</b> · `:'Idle · ';
+  const fw=w.status==='firewalled'?' · <span title="Incoming connections are blocked; uploads may be slow">firewalled</span>':w.status==='disconnected'?' · disconnected':'';
+  return `<span class="ws${moving?' live':''}" style="white-space:pre-wrap">${speeds}${esc(counts)}${fw}</span>`;
+}
+async function loadWidgets(){
+  if(!server)return;
+  try{const r=await fetch('api/widgets',{cache:'no-store'});if(!r.ok)return;const w=await r.json();
+    if(JSON.stringify(w)!==JSON.stringify(widgets)){widgets=w;render()}}catch(e){}
 }
 function render(){
   const q=$('q').value.trim().toLowerCase();
@@ -287,7 +316,7 @@ function render(){
       <a class="adm" href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer">${LAN?`<span class="dot ${ad?ad.up?'up':'down':'wait'}"></span>`:''}Admin panel<span class="h">${esc(host(m.admin))}${LAN&&ad?' · '+(ad.up?ad.ms+' ms':'down'):''}</span></a>
       <ul class="s">${ss.map(s=>{
         const inner=`<span class="ic" style="background:${col(s.n)}" aria-hidden="true">${esc(String(s.n||'?').slice(0,1).toUpperCase())}</span>
-        <span><span class="nm">${esc(s.n)}</span><span class="ds">${esc(s.d)}</span></span>${badge(s.check||s.u)}`;
+        <span><span class="nm">${esc(s.n)}</span>${widgetLine(s)||`<span class="ds">${esc(s.d)}</span>`}</span>${badge(s.check||s.u)}`;
         return s.u?`<li><a class="it" href="${esc(s.u)}" target="_blank" rel="noopener noreferrer">${inner}</a></li>`:`<li><div class="it">${inner}</div></li>`}).join('')}</ul>
     </section>`}
   $('none').hidden=shown>0;
@@ -302,7 +331,8 @@ function summary(){
   $('dnc').parentElement.parentElement.style.opacity=dn?1:.35;
   if(r.length<t.length&&!last)return;
   const names=data.machines.filter(m=>[m.check||m.admin,...(m.services||[]).map(s=>s.check||s.u)].some(u=>stat[u]&&!stat[u].up)).map(m=>m.name);
-  $('headline').textContent=dn?`${dn} down on ${names.join(', ')}`:'Everything is up';
+  $('headline').textContent=!dn?'Everything is up':names.length<=2?`${dn} down on ${names.join(' and ')}`:`${dn} down on ${names.length} boxes`;
+  $('headline').title=dn?'Down on: '+names.join(', '):'';
 }
 async function probe(u){
   const c=new AbortController(),to=setTimeout(()=>c.abort(),4000),t=performance.now();
@@ -411,8 +441,8 @@ const inp=(id,v,ph,lab,mode)=>`<input id="${id}" value="${esc(v)}" placeholder="
 function drawSetup(){
   const b=$('sbody');const y=b.scrollTop;
   b.innerHTML=speedSection()+draft.machines.map((m,i)=>`
-  <section class="mc">
-    <div class="mh"><h3>${esc(m.name||'New box')}</h3><button class="rm" type="button" data-act="delBox" data-i="${i}">Remove box</button></div>
+  <section class="mc" data-i="${i}">
+    <div class="mh"><button class="grip" type="button" data-drag="box" data-i="${i}" aria-label="Drag to reorder ${esc(m.name||'box')} (or use arrow keys)" title="Drag to reorder">⋮⋮</button><h3>${esc(m.name||'New box')}</h3><button class="rm" type="button" data-act="delBox" data-i="${i}">Remove box</button></div>
     <div class="f">
       <label>Name${inp(`m${i}-name`,m.name,'e.g. Proxmox','Box name')}</label>
       <label>What it does${inp(`m${i}-role`,m.role,'e.g. Hypervisor','What it does')}</label>
@@ -425,9 +455,10 @@ function drawSetup(){
       <label>Admin port${inp(`m${i}-aPort`,m.aPort,'default','Admin port','numeric')}</label>
       <label>Admin path${inp(`m${i}-aPath`,m.aPath,'optional','Admin path')}</label>
     </div>
-    <div class="ah"><span>App</span><span>Description</span><span>Type</span><span>IP (if different)</span><span>Port</span><span>Path or link</span><span></span></div>
+    <div class="ah"><span></span><span>App</span><span>Description</span><span>Type</span><span>IP (if different)</span><span>Port</span><span>Path or link</span><span></span></div>
     ${m.apps.map((a,j)=>`
-    <div class="ar">
+    <div class="ar" data-j="${j}">
+      <button class="grip" type="button" data-drag="app" data-i="${i}" data-j="${j}" aria-label="Drag to reorder ${esc(a.n||'app')} (or use arrow keys)" title="Drag to reorder">⋮⋮</button>
       <label><span>App</span>${inp(`a${i}-${j}-n`,a.n,'Name','App name')}</label>
       <label><span>Description</span>${inp(`a${i}-${j}-d`,a.d,'Description','Description')}</label>
       <label><span>Type</span>${sel(`a${i}-${j}-type`,a.type,TYPES,'Check type')}</label>
@@ -440,7 +471,7 @@ function drawSetup(){
   </section>`).join('')+`
   <button class="add" type="button" data-act="addBox" style="background:var(--bg)">+ Add box</button>
   <p class="hint">Boxes with the same Network / VLAN name are grouped together on the dashboard. Leave it blank everywhere for one list.</p>
-  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Boxes you add appear in the panels; the map keeps the original five.</p>
+  <p class="hint">Type tells the monitor how to check: <b>https/http</b> loads the page, <b>Ping</b> is for devices with no web page (thermostat, camera), <b>TCP</b> tests a port that isn't a web page. Drag ⋮⋮ to reorder apps and boxes. Apps named qBittorrent show live transfer stats. Boxes you add appear in the panels; the map keeps the original five.</p>
   <details class="adv"><summary>Advanced: edit as JSON</summary>
     <p class="hint">For bulk changes. Apply copies this text into the form above; then Save.</p>
     <textarea id="cfg" spellcheck="false" aria-label="Layout as JSON">${esc(JSON.stringify(fromDraft(draft),null,2))}</textarea>
@@ -508,6 +539,50 @@ async function saveSetup(){
   data=out;draft=null;stat={};last=null;stServers=null;$('setup').close();modeLine();render();speed();
   setTimeout(checkAll,where==='server'?2500:0);
 }
+
+/* ---------- setup: drag to reorder (mouse, touch, keyboard) ---------- */
+let drag=null;
+function dragItems(d){return d.kind==='app'?[...d.box.querySelectorAll(':scope > .ar')]:[...$('sbody').querySelectorAll(':scope > section.mc[data-i]')]}
+function applyOrder(d){
+  if(d.kind==='app'){const old=draft.machines[d.i].apps;draft.machines[d.i].apps=dragItems(d).map(r=>old[+r.dataset.j])}
+  else{const old=draft.machines;draft.machines=dragItems(d).map(sec=>old[+sec.dataset.i])}
+}
+$('sbody').addEventListener('pointerdown',e=>{
+  const g=e.target.closest('.grip');if(!g||e.button>0)return;
+  e.preventDefault();
+  const kind=g.dataset.drag,el=kind==='app'?g.closest('.ar'):g.closest('section.mc');
+  drag={kind,i:+g.dataset.i,el,box:kind==='app'?g.closest('section.mc'):null,id:e.pointerId,y:e.clientY,moved:false};
+  g.setPointerCapture(e.pointerId);el.classList.add('dragging');document.body.classList.add('dragmode');
+});
+$('sbody').addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const sb=$('sbody'),r=sb.getBoundingClientRect();
+  if(e.clientY<r.top+50)sb.scrollTop-=14;else if(e.clientY>r.bottom-50)sb.scrollTop+=14;
+  for(const it of dragItems(drag)){
+    if(it===drag.el)continue;
+    const b=it.getBoundingClientRect(),mid=b.top+b.height/2;
+    const before=drag.el.compareDocumentPosition(it)&Node.DOCUMENT_POSITION_PRECEDING;
+    if(before&&e.clientY<mid){it.before(drag.el);drag.moved=true;break}
+    if(!before&&e.clientY>mid){it.after(drag.el);drag.moved=true}
+  }
+});
+function endDrag(e){
+  if(!drag||(e&&e.pointerId!==drag.id))return;
+  const d=drag;drag=null;d.el.classList.remove('dragging');document.body.classList.remove('dragmode');
+  if(d.moved){applyOrder(d);drawSetup();msg('Order changed. Save to keep it.')}
+}
+$('sbody').addEventListener('pointerup',endDrag);
+$('sbody').addEventListener('pointercancel',endDrag);
+$('sbody').addEventListener('keydown',e=>{
+  const g=e.target.closest('.grip');if(!g||!/^Arrow(Up|Down)$/.test(e.key))return;
+  e.preventDefault();
+  const kind=g.dataset.drag,i=+g.dataset.i,j=+g.dataset.j,up=e.key==='ArrowUp';
+  const list=kind==='app'?draft.machines[i].apps:draft.machines,from=kind==='app'?j:i,to=from+(up?-1:1);
+  if(to<0||to>=list.length)return;
+  const [x]=list.splice(from,1);list.splice(to,0,x);drawSetup();
+  const sel=kind==='app'?`.grip[data-drag="app"][data-i="${i}"][data-j="${to}"]`:`.grip[data-drag="box"][data-i="${to}"]`;
+  document.querySelector('#sbody '+sel)?.focus();msg('Order changed. Save to keep it.');
+});
 
 /* ---------- setup: events ---------- */
 $('sbody').addEventListener('input',e=>{
@@ -627,7 +702,7 @@ async function boot(saved){
   if(saved?.q)$('q').value=saved.q;
   render();checkAll();
   if(saved?.draft){draft=saved.draft;openSetup(true)}
-  version();setInterval(version,3600000);speed();setInterval(()=>{if(!document.hidden)drawSpeed()},60000);
+  version();setInterval(version,3600000);loadWidgets();setInterval(()=>{if(!document.hidden)loadWidgets()},10000);speed();setInterval(()=>{if(!document.hidden)drawSpeed()},60000);
   if(LAN)setInterval(()=>{if(!document.hidden)checkAll()},30000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&LAN&&(!last||Date.now()-last>30000))checkAll()});
 }

@@ -72,6 +72,15 @@ If the dashboard's box has a slow network port or CPU, run the speed test on ano
 
 Tests (scheduled and clicked) now run on that box. Results, history and the CSV stay on the dashboard. Update the runner the same way as the dashboard (re-pull the image).
 
+## qBittorrent stats
+
+Any app named qBittorrent (or with `"widget": "qbittorrent"` in the JSON) shows live download and upload speed and torrent counts under its name, refreshed every 10 seconds. The dashboard needs to read qBittorrent's Web UI API. Pick one of:
+
+- **No password (recommended):** in qBittorrent, open **Settings → Web UI → Authentication**, tick **Bypass authentication for clients in whitelisted IP subnets**, and add the dashboard box's IP (for example `192.168.1.10/32`).
+- **Username and password:** set `QBIT_USERNAME` and `QBIT_PASSWORD` on the dashboard's stack.
+
+If stats can't be read, the row says so, and hovering shows why.
+
 ## Setup tips
 
 - **IP (if different)** on an app is only for apps with their own address (a VM, for example). Leave it blank otherwise.
@@ -93,5 +102,6 @@ Tests (scheduled and clicked) now run on that box. Results, history and the CSV 
 | `SPEEDTEST_EVERY_HOURS` | 6 | Hours between automatic speed tests; `0` = only when you click |
 | `SPEEDTEST_ALERT_BELOW` | – | Phone alert when download is below this many Mbit/s (for example `500`) |
 | `SPEEDTEST` | 1 | Set to `0` to turn the speed test off |
+| `QBIT_USERNAME`, `QBIT_PASSWORD` | – | qBittorrent Web UI login, if you don't use the subnet bypass |
 | `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
 | `ALLOW_REMOTE_SETUP` | – | Set to `1` to allow saving Setup through a tunnel (not recommended) |
