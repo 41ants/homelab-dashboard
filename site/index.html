@@ -148,6 +148,9 @@ ul.s a.it:hover{background:var(--pn)}
 .hws b{color:var(--ink);font-weight:600}
 .hws .hot,.hws .hot b{color:var(--red)}
 .hws.err{color:var(--red)}
+.np{margin:8px 0 0;font-size:13px;color:var(--mut)}
+.np b{color:var(--ink);font-weight:600}
+.np.err{color:var(--red)}
 .st{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:13px;white-space:nowrap}
 .st.down{color:var(--red);font-weight:500}
 .empty{color:var(--mut);padding:30px 0}
@@ -303,8 +306,15 @@ function badge(u){
 /* ---------- app stats (qBittorrent) ---------- */
 let widgets={};
 const rate=b=>b>=1e6?(b/1e6).toFixed(b>=1e7?0:1)+' MB/s':b>=1e3?Math.round(b/1e3)+' KB/s':Math.round(b||0)+' B/s';
+function npLine(m){
+  const w=widgets[m.admin];if(!w||w.kind!=='navidrome')return'';
+  if(w.error)return `<p class="np err" title="${esc(w.error)}">Now playing unavailable · hover for why</p>`;
+  if(!w.users)return `<p class="np">Nobody listening</p>`;
+  const songs=(w.tracks||[]).map(t=>`${t.title||'—'}${t.artist?' — '+t.artist:''}`).join(' · ');
+  return `<p class="np"><b>${w.users} listening</b>${songs?' · '+esc(songs):''}</p>`;
+}
 function widgetLine(s){
-  const w=widgets[s.u];if(!w)return'';
+  const w=widgets[s.u];if(!w||w.kind!=='qbittorrent')return'';
   if(w.error)return `<span class="ws err" title="${esc(w.error)}">Stats unavailable · hover for why</span>`;
   const moving=(w.down>1000)||(w.up>1000);
   const counts=[w.downloading?`${w.downloading} downloading`:'',w.seeding?`${w.seeding} seeding${w.uploading?` (${w.uploading} sharing now)`:''}`:'',
@@ -362,6 +372,7 @@ function render(){
       <p class="hw">${esc(m.hw)} · ${(m.services||[]).length} app${(m.services||[]).length==1?'':'s'}</p>
       ${hwLine(m)}
       <a class="adm" href="${esc(m.admin)}" target="_blank" rel="noopener noreferrer">${LAN?`<span class="dot ${ad?ad.up?'up':'down':'wait'}"></span>`:''}Admin panel<span class="h">${esc(host(m.admin))}${LAN&&ad?' · '+(ad.up?ad.ms+' ms':'down'):''}</span></a>
+      ${npLine(m)}
       <ul class="s">${ss.map(s=>{
         const inner=`<span class="ic" style="background:${col(s.n)}" aria-hidden="true">${esc(String(s.n||'?').slice(0,1).toUpperCase())}</span>
         <span><span class="nm">${esc(s.n)}</span>${widgetLine(s)||`<span class="ds">${esc(s.d)}</span>`}</span>${badge(s.check||s.u)}`;

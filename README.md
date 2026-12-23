@@ -124,6 +124,10 @@ Any app named qBittorrent (or with `"widget": "qbittorrent"` in the JSON) shows 
 
 If stats can't be read, the row says so, and hovering shows why.
 
+## Navidrome now playing
+
+A box named **Navidrome** (or any box with `"widget": "navidrome"` in the JSON) shows who's currently listening and what they're playing, under its Admin panel, refreshed every 10 seconds — for example *2 listening · Black Hole Sun — Soundgarden*. It reads Navidrome's Subsonic `getNowPlaying` API, so it needs a Navidrome login: set `NAVIDROME_USER` and `NAVIDROME_PASSWORD` on the dashboard's stack (a regular, non-admin Navidrome user is fine). The password is never sent in the clear — the dashboard uses Subsonic's salted-token scheme. When no one is listening it shows *Nobody listening*.
+
 ## Setup tips
 
 - **IP (if different)** on an app is only for apps with their own address (a VM, for example). Leave it blank otherwise.
@@ -146,6 +150,7 @@ If stats can't be read, the row says so, and hovering shows why.
 | `SPEEDTEST_ALERT_BELOW` | – | Phone alert when download is below this many Mbit/s (for example `500`) |
 | `SPEEDTEST` | 1 | Set to `0` to turn the speed test off |
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | – | qBittorrent Web UI login, if you don't use the subnet bypass |
+| `NAVIDROME_USER`, `NAVIDROME_PASSWORD` | – | Navidrome login for the now-playing widget |
 | `AGENT_TOKEN` | – | Shared token for stats agents and speed test runners (dashboard and agent side) |
 | `SNMP_COMMUNITY` | public | pfSense SNMP read community |
 | `SNMP_TEMP_EXTEND` | temp | NET-SNMP extend command name for pfSense CPU temperature (blank = off) |

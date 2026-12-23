@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.8
+
+- Navidrome now-playing: the Navidrome card shows how many people are listening and what's playing, under its Admin panel. Set NAVIDROME_USER and NAVIDROME_PASSWORD (see README).
+
 ## 1.6.7
 
 - Proxmox CPU temperature, pulled from a stats agent/runner on the Proxmox host (set `PROXMOX_TEMP_AGENT`). The Proxmox API itself has no temperature.

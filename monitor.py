@@ -677,6 +677,7 @@ def seed_config():
 # ---------------- app stats: live numbers for apps that have them (qBittorrent) ----------------
 
 QBIT_USER, QBIT_PASS = E("QBIT_USERNAME", ""), E("QBIT_PASSWORD", "")
+ND_USER, ND_PASS = E("NAVIDROME_USER", ""), E("NAVIDROME_PASSWORD", "")
 WIDGETS = {}          # service URL -> latest stats
 QBIT_COOKIES = {}     # base URL -> session cookie
 DL_STATES = {"downloading", "forcedDL", "metaDL", "forcedMetaDL"}
@@ -686,18 +687,26 @@ SEED_STATES = UP_ACTIVE | {"stalledUP", "queuedUP"}
 
 
 def widget_targets():
-    """Apps that get live stats: anything named like qBittorrent, or with "widget": "qbittorrent"."""
+    """Live-stats targets: qBittorrent apps, and Navidrome boxes/apps (now-playing on the admin link)."""
     out = {}
     try:
         with open(CONFIG) as f:
             cfg = json.load(f)
     except Exception:
         return out
+
+    def kind_of(name, hint):
+        name = (name or "").lower()
+        return hint or ("qbittorrent" if "qbit" in name else "navidrome" if "navidrome" in name else None)
+
     for m in cfg.get("machines", []):
+        a = m.get("admin") or ""
+        if kind_of(m.get("name"), m.get("widget")) == "navidrome" and a.startswith(("http://", "https://")):
+            out[a] = "navidrome"   # now-playing shows under the box's Admin panel
         for svc in m.get("services", []):
             u = svc.get("u") or ""
-            kind = svc.get("widget") or ("qbittorrent" if "qbit" in (svc.get("n") or "").lower() else None)
-            if kind == "qbittorrent" and u.startswith(("http://", "https://")):
+            kind = kind_of(svc.get("n"), svc.get("widget"))
+            if kind in ("qbittorrent", "navidrome") and u.startswith(("http://", "https://")):
                 out[u] = kind
     return out
 
@@ -763,6 +772,32 @@ def qbit_stats(u):
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
+def navidrome_stats(u):
+    """Who's listening right now, via the Subsonic getNowPlaying API."""
+    if not (ND_USER and ND_PASS):
+        raise RuntimeError("Navidrome now-playing needs a login: set NAVIDROME_USER and NAVIDROME_PASSWORD on the "
+                           "dashboard's stack (a regular Navidrome user is fine).")
+    parts = urllib.parse.urlsplit(u)
+    base = f"{parts.scheme}://{parts.netloc}"
+    salt = os.urandom(6).hex()
+    token = hashlib.md5((ND_PASS + salt).encode()).hexdigest()
+    q = urllib.parse.urlencode({"u": ND_USER, "t": token, "s": salt, "v": "1.16.1",
+                                "c": "homelab-dashboard", "f": "json"})
+    req = urllib.request.Request(f"{base}/rest/getNowPlaying.view?{q}", headers={"User-Agent": "homelab-dashboard"})
+    with OPENER.open(req, timeout=TIMEOUT) as r:
+        resp = json.loads(r.read()).get("subsonic-response", {})
+    if resp.get("status") != "ok":
+        raise RuntimeError("Navidrome: " + ((resp.get("error") or {}).get("message") or "rejected the login"))
+    entries = (resp.get("nowPlaying") or {}).get("entry") or []
+    if isinstance(entries, dict):
+        entries = [entries]
+    now = [e for e in entries if (e.get("minutesAgo") or 0) <= 5]          # "currently" = last 5 minutes
+    listeners = sorted({e.get("username") for e in now if e.get("username")})
+    tracks = [{"title": e.get("title"), "artist": e.get("artist"), "user": e.get("username")} for e in now]
+    return {"kind": "navidrome", "users": len(listeners), "listeners": listeners, "tracks": tracks[:3],
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
 def widget_loop():
     while True:
         targets = widget_targets()
@@ -771,7 +806,7 @@ def widget_loop():
                 WIDGETS.pop(u, None)
         for u, kind in targets.items():
             try:
-                WIDGETS[u] = qbit_stats(u)
+                WIDGETS[u] = navidrome_stats(u) if kind == "navidrome" else qbit_stats(u)
             except Exception as e:
                 msg = str(e) if isinstance(e, RuntimeError) else f"can't read stats ({getattr(e, 'reason', e)})"
                 if WIDGETS.get(u, {}).get("error") != msg[:300]:
