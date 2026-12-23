@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.4
+
+- Smaller stats font and tighter spacing so the hardware line (CPU, RAM, disk, etc.) stays on one line, even on the Proxmox card.
+
 ## 1.6.3
 
 - Disk shows its size as well as how full it is (for example, Disk 29% of 33 TB). Hover for the amount used.
