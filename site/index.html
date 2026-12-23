@@ -720,13 +720,12 @@ async function version(refresh){
     const r=await fetch('api/version'+(refresh?'?refresh=1':''),{cache:'no-store'});if(!r.ok)return;
     const v=await r.json();
     $('ver').hidden=false;
-    const repo=v.repo?` · <a href="https://github.com/${esc(v.repo)}" target="_blank" rel="noopener noreferrer">${esc(v.repo)}</a>`:'';
     let s=`Version <b>${esc(v.current)}</b>`;
     if(!v.enabled)s+=' · update check off';
     else if(v.update)s+=` · <span class="new">${esc(v.latest)} available</span>`;
     else if(v.latest)s+=' · up to date';
     else if(v.error)s+=' · couldn’t check for updates';
-    $('verText').innerHTML=s+repo;
+    $('verText').innerHTML=s;
     $('verCheck').hidden=!v.enabled;
     $('upd').hidden=!v.update;
     if(v.update)$('updText').textContent=`Update available: version ${v.latest} (you have ${v.current}).`;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.5
+
+- Removed the GitHub repo link from the footer. Version and update check stay.
+
 ## 1.6.4
 
 - Smaller stats font and tighter spacing so the hardware line (CPU, RAM, disk, etc.) stays on one line, even on the Proxmox card.
