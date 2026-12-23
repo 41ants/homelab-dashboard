@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.10
+
+- Now-playing cell moved below the app list, and made a single compact cell (art, title, artist, and a Now playing tag) for one listener; multiple listeners get a labelled list.
+
 ## 1.6.9
 
 - Navidrome now-playing is now its own cell under the Admin panel, with album art, title and artist for each listener. Album art is proxied through the dashboard so the browser never sees your Navidrome login.
