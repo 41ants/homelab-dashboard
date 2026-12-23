@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.9
+
+- Navidrome now-playing is now its own cell under the Admin panel, with album art, title and artist for each listener. Album art is proxied through the dashboard so the browser never sees your Navidrome login.
+
 ## 1.6.8
 
 - Navidrome now-playing: the Navidrome card shows how many people are listening and what's playing, under its Admin panel. Set NAVIDROME_USER and NAVIDROME_PASSWORD (see README).

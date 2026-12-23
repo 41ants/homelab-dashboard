@@ -127,7 +127,7 @@ main{padding:24px 0 48px}
 .vl{font-size:28px;margin:0 0 14px;display:flex;gap:10px;align-items:center}
 .vl::before{content:"";width:14px;height:14px;background:var(--red)}
 .box{border-top:3px solid var(--ink);padding-top:14px}
-@supports(grid-template-rows:subgrid){.grid{row-gap:0}.box{display:grid;grid-row:span 5;grid-template-rows:subgrid;row-gap:0;align-content:start}.box>ul.s{margin-bottom:24px;align-self:start}.box>.adm{align-self:start}.hws:empty{margin:0;min-height:0}}
+@supports(grid-template-rows:subgrid){.grid{row-gap:0}.box{display:grid;grid-row:span 5;grid-template-rows:subgrid;row-gap:0;align-content:start}.box:has(.npc){grid-row:span 6}.box>ul.s{margin-bottom:24px;align-self:start}.box>.adm{align-self:start}.hws:empty{margin:0;min-height:0}}
 .box.bad{border-top-color:var(--red)}
 .box h2{font-size:24px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .role{font:500 13px Inter,sans-serif;color:var(--sl)}
@@ -148,9 +148,17 @@ ul.s a.it:hover{background:var(--pn)}
 .hws b{color:var(--ink);font-weight:600}
 .hws .hot,.hws .hot b{color:var(--red)}
 .hws.err{color:var(--red)}
-.np{margin:8px 0 0;font-size:13px;color:var(--mut)}
-.np b{color:var(--ink);font-weight:600}
-.np.err{color:var(--red)}
+.np{margin:10px 0 0;border:1px solid var(--ln);border-radius:8px;padding:10px 12px;background:var(--pn)}
+.np-head{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);margin-bottom:9px}
+.np-row{display:flex;gap:11px;align-items:center;min-width:0}
+.np-row+.np-row{margin-top:9px;padding-top:9px;border-top:1px solid var(--ln)}
+.np-art{width:46px;height:46px;border-radius:5px;object-fit:cover;flex:none;background:var(--ln)}
+.np-ph{display:grid;place-items:center;color:var(--mut);font-size:20px}
+.np-txt{display:flex;flex-direction:column;min-width:0}
+.np-title{font-weight:600;color:var(--ink);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-sub{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-msg{margin:9px 0 0;font-size:13px;color:var(--mut)}
+.np-msg.err{color:var(--red)}
 .st{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:13px;white-space:nowrap}
 .st.down{color:var(--red);font-weight:500}
 .empty{color:var(--mut);padding:30px 0}
@@ -308,10 +316,16 @@ let widgets={};
 const rate=b=>b>=1e6?(b/1e6).toFixed(b>=1e7?0:1)+' MB/s':b>=1e3?Math.round(b/1e3)+' KB/s':Math.round(b||0)+' B/s';
 function npLine(m){
   const w=widgets[m.admin];if(!w||w.kind!=='navidrome')return'';
-  if(w.error)return `<p class="np err" title="${esc(w.error)}">Now playing unavailable · hover for why</p>`;
-  if(!w.users)return `<p class="np">Nobody listening</p>`;
-  const songs=(w.tracks||[]).map(t=>`${t.title||'—'}${t.artist?' — '+t.artist:''}`).join(' · ');
-  return `<p class="np"><b>${w.users} listening</b>${songs?' · '+esc(songs):''}</p>`;
+  if(w.error)return `<p class="np-msg npc err" title="${esc(w.error)}">Now playing unavailable · hover for why</p>`;
+  if(!w.users)return `<p class="np-msg npc">Nobody listening</p>`;
+  let origin='';try{origin=new URL(m.admin).origin}catch(e){}
+  const multi=w.users>1;
+  const rows=(w.tracks||[]).map(t=>{
+    const art=t.cover&&origin?`<img class="np-art" src="api/cover?box=${encodeURIComponent(origin)}&id=${encodeURIComponent(t.cover)}" alt="" loading="lazy">`:`<span class="np-art np-ph" aria-hidden="true">♪</span>`;
+    const sub=[t.artist,multi?t.user:''].filter(Boolean).join(' · ');
+    return `<div class="np-row">${art}<span class="np-txt"><span class="np-title">${esc(t.title||'—')}</span><span class="np-sub">${esc(sub)}</span></span></div>`;
+  }).join('');
+  return `<div class="np npc"><div class="np-head">Now playing · ${w.users} listening</div>${rows}</div>`;
 }
 function widgetLine(s){
   const w=widgets[s.u];if(!w||w.kind!=='qbittorrent')return'';

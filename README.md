@@ -126,7 +126,7 @@ If stats can't be read, the row says so, and hovering shows why.
 
 ## Navidrome now playing
 
-A box named **Navidrome** (or any box with `"widget": "navidrome"` in the JSON) shows who's currently listening and what they're playing, under its Admin panel, refreshed every 10 seconds — for example *2 listening · Black Hole Sun — Soundgarden*. It reads Navidrome's Subsonic `getNowPlaying` API, so it needs a Navidrome login: set `NAVIDROME_USER` and `NAVIDROME_PASSWORD` on the dashboard's stack (a regular, non-admin Navidrome user is fine). The password is never sent in the clear — the dashboard uses Subsonic's salted-token scheme. When no one is listening it shows *Nobody listening*.
+A box named **Navidrome** (or any box with `"widget": "navidrome"` in the JSON) shows a **Now playing** cell under its Admin panel, refreshed every 10 seconds: how many people are listening, and each track's album art, title, artist (and who's listening, when more than one). It reads Navidrome's Subsonic `getNowPlaying` API, so it needs a Navidrome login: set `NAVIDROME_USER` and `NAVIDROME_PASSWORD` on the dashboard's stack (a regular, non-admin Navidrome user is fine). The password is never sent in the clear — the dashboard uses Subsonic's salted-token scheme, and album art is proxied through the dashboard so the browser never sees the login. When no one is listening it shows *Nobody listening*.
 
 ## Setup tips
 

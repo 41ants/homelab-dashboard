@@ -267,7 +267,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass  # keep the container log to monitor lines
 
     def end_headers(self):
-        if self.path.split("?")[0].endswith((".json", ".html", "/")) or self.path.startswith("/api/"):
+        pth = self.path.split("?")[0]
+        if pth != "/api/cover" and (pth.endswith((".json", ".html", "/")) or pth.startswith("/api/")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
@@ -313,6 +314,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if p == "/api/speedtest/servers":
             sv = speed_servers()
             return self.reply(200, json.dumps({"servers": sv["list"], "error": sv["error"]}), "application/json")
+        if p == "/api/cover":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            base, cid = (qs.get("box") or [""])[0], (qs.get("id") or [""])[0]
+            if base not in navidrome_bases() or not cid:
+                return self.reply(404, "not found")
+            try:
+                got = navidrome_cover(base, cid)
+            except Exception:
+                got = None
+            if not got:
+                return self.reply(404, "not found")
+            img, ctype = got
+            return self.reply(200, img, ctype, {"Cache-Control": "public, max-age=3600"})
         if p.endswith((".tmp", "config.example.json", "speedtests.json")) or p.startswith("/bin/"):
             return self.reply(404, "not found")
         return super().do_GET()
@@ -793,9 +807,36 @@ def navidrome_stats(u):
         entries = [entries]
     now = [e for e in entries if (e.get("minutesAgo") or 0) <= 5]          # "currently" = last 5 minutes
     listeners = sorted({e.get("username") for e in now if e.get("username")})
-    tracks = [{"title": e.get("title"), "artist": e.get("artist"), "user": e.get("username")} for e in now]
+    tracks = [{"title": e.get("title"), "artist": e.get("artist"), "album": e.get("album"),
+               "user": e.get("username"), "cover": e.get("coverArt") or e.get("id")} for e in now]
     return {"kind": "navidrome", "users": len(listeners), "listeners": listeners, "tracks": tracks[:3],
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def navidrome_bases():
+    """Base URLs (scheme://host:port) of configured Navidrome boxes, for the cover-art proxy."""
+    bases = set()
+    for u, kind in widget_targets().items():
+        if kind == "navidrome":
+            p = urllib.parse.urlsplit(u)
+            bases.add(f"{p.scheme}://{p.netloc}")
+    return bases
+
+
+def navidrome_cover(base, cover_id, size=160):
+    """Fetch one cover image from Navidrome, authenticated server-side. Returns (bytes, content-type)."""
+    if not (ND_USER and ND_PASS):
+        return None
+    salt = os.urandom(6).hex()
+    token = hashlib.md5((ND_PASS + salt).encode()).hexdigest()
+    q = urllib.parse.urlencode({"u": ND_USER, "t": token, "s": salt, "v": "1.16.1",
+                                "c": "homelab-dashboard", "id": cover_id, "size": size})
+    req = urllib.request.Request(f"{base}/rest/getCoverArt.view?{q}", headers={"User-Agent": "homelab-dashboard"})
+    with OPENER.open(req, timeout=TIMEOUT) as r:
+        ctype = r.headers.get("Content-Type", "image/jpeg")
+        if "json" in ctype:            # Navidrome returns a JSON error (not an image) on failure
+            return None
+        return r.read(), ctype
 
 
 def widget_loop():
