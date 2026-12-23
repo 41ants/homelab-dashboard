@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.6
+
+- pfSense CPU temperature, when the NET-SNMP package is set up with a `temp` extend command (see README). The built-in pfSense SNMP still can't do temperature.
+
 ## 1.6.5
 
 - Removed the GitHub repo link from the footer. Version and update check stay.

@@ -23,7 +23,7 @@ Standard library only. Settings come from environment variables:
   DATA          folder for config.json + status.json   (image default /data)
   UPDATE_CHECK=0        turn off the GitHub "update available" check
 """
-import csv, hashlib, http.server, io, ipaddress, json, os, ssl, socket, subprocess, threading, time, urllib.parse, urllib.request, urllib.error
+import csv, hashlib, http.server, io, ipaddress, json, os, re, ssl, socket, subprocess, threading, time, urllib.parse, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -894,6 +894,31 @@ def agent_stats(m):
 # ---- SNMP v2c (just enough to read HOST-RESOURCES-MIB from pfSense's built-in SNMP service) ----
 SNMP_COMMUNITY = E("SNMP_COMMUNITY", "public")
 SNMP_PORT = int(E("SNMP_PORT") or 161)
+# pfSense's built-in SNMP (bsnmpd) can't report temperature. The NET-SNMP package can, via an
+# "Extended Command" that runs a sysctl script. Set this to that command's name (default "temp")
+# and the dashboard reads it from the NET-SNMP-EXTEND-MIB. Blank turns it off.
+SNMP_TEMP_EXTEND = E("SNMP_TEMP_EXTEND", "temp")
+
+
+def snmp_extend_temp(host):
+    """CPU temperature from a NET-SNMP 'extend' command (NET-SNMP-EXTEND-MIB)."""
+    name = SNMP_TEMP_EXTEND
+    if not name:
+        return None
+    idx = ".".join([str(len(name))] + [str(b) for b in name.encode()])
+    for base in ("1.3.6.1.4.1.8072.1.3.2.3.1.2." + idx,          # nsExtendOutputFull."name"
+                 "1.3.6.1.4.1.8072.1.3.2.4.1.2." + idx + ".1"):  # nsExtendOutLine."name".1
+        try:
+            v = snmp_request(host, base)[1]
+        except Exception:
+            return None
+        if isinstance(v, str):
+            m = re.search(r"-?\d+(?:\.\d+)?", v)
+            if m:
+                t = float(m.group())
+                if -40 <= t <= 150:
+                    return round(t, 1)
+    return None
 
 
 def _ber_len(n):
@@ -1037,8 +1062,10 @@ def snmp_stats(m):
     if not loads and not rows:
         raise RuntimeError("SNMP answered but without Host Resources data: in pfSense, Services > SNMP, tick the "
                            "Host Resources module and save")
+    temp = snmp_extend_temp(host)
     out = {"cpu": round(sum(loads) / len(loads), 1) if loads else None, "cores": len(loads) or None,
            "memUsed": mem_used, "memTotal": mem_total, "diskUsed": disk_used, "diskTotal": disk_total,
+           "temp": temp, "tempSensor": "NET-SNMP extend" if temp is not None else None,
            "uptime": int(up / 100) if isinstance(up, int) else None}
     if not mem_total or not disk_total:
         out["note"] = "storage rows seen: " + "; ".join(f"{descr(r)[:40]} ({r.get('2', '?').rsplit('.', 1)[-1]})"

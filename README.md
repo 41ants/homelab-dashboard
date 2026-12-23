@@ -100,7 +100,16 @@ Each box can show a line like **CPU 3% · RAM 3.1 / 15.6 GB · 40°C · Disk 4% 
   ```
 
   Set the same string as `AGENT_TOKEN` (or the existing `SPEEDTEST_RUNNER_TOKEN`) on the dashboard's stack. The agent can also be the speed test runner.
-- **SNMP (pfSense)**: in pfSense go to **Services → SNMP**. Enable it, set a **Read Community String** (put the same value in `SNMP_COMMUNITY` on the dashboard's stack; the default is `public`), under **Modules** tick **Host Resources**, bind it to the LAN interface, and save. Shows CPU, memory, disk and uptime. pfSense's SNMP doesn't report temperature.
+- **SNMP (pfSense)**: in pfSense go to **Services → SNMP**. Enable it, set a **Read Community String** (put the same value in `SNMP_COMMUNITY` on the dashboard's stack; the default is `public`), under **Modules** tick **Host Resources**, bind it to the LAN interface, and save. Shows CPU, memory, disk and uptime.
+
+  **Temperature (optional):** pfSense's built-in SNMP can't report temperature. To add it, install the **NET-SNMP** package (**System → Package Manager**), then under **Services → NET-SNMP** enable it with the same community, bound to the LAN interface (the built-in SNMP service and NET-SNMP both use port 161, so run only one). In the pfSense shell create `/root/gettemps.sh`:
+
+  ```sh
+  #!/bin/sh
+  /sbin/sysctl dev.cpu | /usr/bin/awk '/temperature/ {print $2}' | sed 's/[CF]//g'
+  ```
+
+  `chmod +x /root/gettemps.sh`, then in **Services → NET-SNMP → Host Information** add an **Extended Command** named `temp` with program `/root/gettemps.sh`. The dashboard reads it automatically (set `SNMP_TEMP_EXTEND` if you name the command something other than `temp`).
 
 Reading these takes a fraction of a millisecond every 15–30 seconds. Values past a limit turn red and send a phone alert (with `NTFY_URL` set).
 
@@ -137,6 +146,7 @@ If stats can't be read, the row says so, and hovering shows why.
 | `QBIT_USERNAME`, `QBIT_PASSWORD` | – | qBittorrent Web UI login, if you don't use the subnet bypass |
 | `AGENT_TOKEN` | – | Shared token for stats agents and speed test runners (dashboard and agent side) |
 | `SNMP_COMMUNITY` | public | pfSense SNMP read community |
+| `SNMP_TEMP_EXTEND` | temp | NET-SNMP extend command name for pfSense CPU temperature (blank = off) |
 | `PROXMOX_TOKEN` | – | Read-only Proxmox API token, `USER@REALM!TOKENID=SECRET` |
 | `HW_TEMP_ALERT`, `HW_DISK_ALERT`, `HW_MEM_ALERT` | 80, 90, 95 | Hardware alert limits (°C, % full, % used) |
 | `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
