@@ -783,6 +783,9 @@ def widget_loop():
 # ---------------- hardware stats: this box (local) and Proxmox (API) ----------------
 
 PROXMOX_TOKEN = E("PROXMOX_TOKEN", "")      # USER@REALM!TOKENID=SECRET, e.g. root@pam!dashboard=xxxxxxxx-...
+# The Proxmox API can't report CPU temperature. Point this at an agent/runner on the Proxmox host
+# (host:port, e.g. the speed test runner's LXC) and its temperature is shown on the Proxmox card.
+PROXMOX_TEMP_AGENT = E("PROXMOX_TEMP_AGENT", "")
 HW_TEMP_ALERT = float(E("HW_TEMP_ALERT") or 80)
 HW_DISK_ALERT = float(E("HW_DISK_ALERT") or 90)
 HW_MEM_ALERT = float(E("HW_MEM_ALERT") or 95)
@@ -874,10 +877,20 @@ def proxmox_stats(m):
             pass
     mem, rootfs = st.get("memory", {}), st.get("rootfs", {})
     load = st.get("loadavg") or [0]
-    return {"cpu": round(float(st.get("cpu", 0)) * 100, 1), "cores": (st.get("cpuinfo") or {}).get("cpus"),
-            "load": float(load[0]), "memUsed": mem.get("used"), "memTotal": mem.get("total"),
-            "diskUsed": rootfs.get("used"), "diskTotal": rootfs.get("total"), "uptime": st.get("uptime"),
-            "guestsRunning": sum(g.get("status") == "running" for g in guests), "guestsTotal": len(guests), "node": node}
+    out = {"cpu": round(float(st.get("cpu", 0)) * 100, 1), "cores": (st.get("cpuinfo") or {}).get("cpus"),
+           "load": float(load[0]), "memUsed": mem.get("used"), "memTotal": mem.get("total"),
+           "diskUsed": rootfs.get("used"), "diskTotal": rootfs.get("total"), "uptime": st.get("uptime"),
+           "guestsRunning": sum(g.get("status") == "running" for g in guests), "guestsTotal": len(guests), "node": node}
+    # The Proxmox API has no CPU temperature. If an agent/runner runs on the host (e.g. in an LXC,
+    # which shares the host's sensors), pull the temperature from it and merge it in.
+    if PROXMOX_TEMP_AGENT:
+        try:
+            a = agent_stats({"agent": PROXMOX_TEMP_AGENT})
+            if a.get("temp") is not None:
+                out["temp"], out["tempSensor"] = a["temp"], a.get("tempSensor")
+        except Exception:
+            pass
+    return out
 
 
 def box_host(m):

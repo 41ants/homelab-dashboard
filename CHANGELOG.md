@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.7
+
+- Proxmox CPU temperature, pulled from a stats agent/runner on the Proxmox host (set `PROXMOX_TEMP_AGENT`). The Proxmox API itself has no temperature.
+
 ## 1.6.6
 
 - pfSense CPU temperature, when the NET-SNMP package is set up with a `temp` extend command (see README). The built-in pfSense SNMP still can't do temperature.

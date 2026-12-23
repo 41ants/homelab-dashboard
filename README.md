@@ -82,6 +82,8 @@ Each box can show a line like **CPU 3% · RAM 3.1 / 15.6 GB · 40°C · Disk 4% 
   2. Go to **Datacenter → Permissions → Add → API Token Permission**. Set path `/`, token `root@pam!dashboard`, role **PVEAuditor** (read-only).
   3. On the dashboard's stack, add `PROXMOX_TOKEN` = `root@pam!dashboard=<the secret>` and update the stack.
 
+  **Temperature (optional):** the Proxmox API has no CPU temperature, but a stats agent (or the speed test runner) running on the Proxmox host does — a container in an LXC shares the host's sensors. Set `PROXMOX_TEMP_AGENT` = `<host:port>` (for example the runner's `192.168.1.50:8089`) on the dashboard's stack, using the same `AGENT_TOKEN`, and the Proxmox card shows temperature too. If no temperature appears, that container can't see the host sensor.
+
 - **Stats agent**: any other Linux box with Docker (a spare PC, Unraid…). Run the small agent container on it; the dashboard reads it at the box's IP on port 8089:
 
   ```yaml
@@ -148,6 +150,7 @@ If stats can't be read, the row says so, and hovering shows why.
 | `SNMP_COMMUNITY` | public | pfSense SNMP read community |
 | `SNMP_TEMP_EXTEND` | temp | NET-SNMP extend command name for pfSense CPU temperature (blank = off) |
 | `PROXMOX_TOKEN` | – | Read-only Proxmox API token, `USER@REALM!TOKENID=SECRET` |
+| `PROXMOX_TEMP_AGENT` | – | `host:port` of an agent/runner on the Proxmox host, to show its CPU temperature |
 | `HW_TEMP_ALERT`, `HW_DISK_ALERT`, `HW_MEM_ALERT` | 80, 90, 95 | Hardware alert limits (°C, % full, % used) |
 | `UPDATE_CHECK` | 1 | Set to `0` to stop checking GitHub for updates |
 | `ALLOW_REMOTE_SETUP` | – | Set to `1` to allow saving Setup through a tunnel (not recommended) |
