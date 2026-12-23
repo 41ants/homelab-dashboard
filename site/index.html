@@ -315,6 +315,7 @@ function widgetLine(s){
 }
 let hw={stats:{},limits:{temp:80,disk:90,mem:95}};
 const gb=b=>(b/1073741824).toFixed(b>=1073741824*100?0:1);
+const dsz=b=>b>=1e12?(b/1e12).toFixed(b>=1e13?0:1)+' TB':(b/1e9).toFixed(b>=1e11?0:1)+' GB';
 const upt=s=>s>=172800?Math.floor(s/86400)+' d':s>=7200?Math.floor(s/3600)+' h':Math.max(1,Math.floor(s/60))+' min';
 function hwLine(m){
   const h=hw.stats[m.admin];if(!h)return'<p class="hws"></p>';
@@ -324,7 +325,7 @@ function hwLine(m){
   if(h.cpu!=null)item('CPU',Math.round(h.cpu)+'%',false,h.load!=null?`Load ${h.load}${h.cores?' on '+h.cores+' cores':''}`:'');
   const mp=pc(h.memUsed,h.memTotal);if(mp!=null)item('RAM',`${gb(h.memUsed)}/${gb(h.memTotal)} GB`,mp>=L.mem,mp+'% used');
   if(h.temp!=null)item('',Math.round(h.temp)+'°C',h.temp>=L.temp,h.tempSensor?'Hottest sensor: '+h.tempSensor:'');
-  const dp=pc(h.diskUsed,h.diskTotal);if(dp!=null)item('Disk',dp+'%',dp>=L.disk,`${gb(h.diskUsed)} of ${gb(h.diskTotal)} GB`);
+  const dp=pc(h.diskUsed,h.diskTotal);if(dp!=null)item('Disk',`${dp}% of ${dsz(h.diskTotal)}`,dp>=L.disk,`${dsz(h.diskUsed)} used of ${dsz(h.diskTotal)}`);
   if(h.guestsTotal)item('VMs',`${h.guestsRunning}/${h.guestsTotal}`,false,'VMs and containers running');
   if(h.uptime)item('Up',upt(h.uptime));
   return parts.length?`<p class="hws"${h.note?` title="${esc(h.note)}"`:''}>${parts.join('')}</p>`:'<p class="hws"></p>';

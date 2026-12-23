@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.3
+
+- Disk shows its size as well as how full it is (for example, Disk 29% of 33 TB). Hover for the amount used.
+
 ## 1.6.2
 
 - More space between the network map and the cards.
